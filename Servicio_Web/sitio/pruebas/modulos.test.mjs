@@ -954,3 +954,42 @@ test("Brokers (interno): el detalle se abre debajo del broker y permite aprobar 
   assert.ok(llam.some(([f, a]) => f === "broker_revisar_documento" && a.p_id === 11 && a.p_estatus === "aprobado"));
   c.remove();
 });
+
+// ---------- Vigencia de propuestas y pagos MotherDuck ----------
+test("Bitácora: venceEn muestra el tiempo que le queda al apartado", async () => {
+  const { venceEn } = await import("../modulos/venta/bitacora.js");
+  const ahora = Date.parse("2026-11-27T12:00:00Z");
+  assert.equal(venceEn("2026-11-30T12:00:00Z", ahora), "Vence en 3 d 0 h");
+  assert.equal(venceEn("2026-11-27T17:30:00Z", ahora), "Vence en 5 h");
+  assert.equal(venceEn("2026-11-27T12:20:00Z", ahora), "Vence en 20 min");
+  assert.ok(venceEn("2026-11-27T11:00:00Z", ahora).startsWith("Vencida"));
+});
+
+test("Bases: pagos en MotherDuck es automático, muestra la última sincronización y baja los retiros", async () => {
+  const llam = [];
+  const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]);
+    if (fn === "exclusiones_resumen") return [{ origen: "pago_md", cargados: 120, vigentes: 120, jyp_fuera: 30, grupos_fuera: 4, activo: true }];
+    if (fn === "config_lista") return [{ clave: "pagos_md_activo", valor: true }, { clave: "pagos_md_ultima", valor: { fecha: "2026-11-27T20:00:00Z", desde: "2026-11-13", en_cartera: 120, nuevos: 7, retirados_disponibles: 5, propuestas: 1 } }];
+    if (fn === "retiros_pago_lista") return [{ creado: "2026-11-27T20:00:00Z", accion: "quitado_de_propuesta", vreference: "1-1", clave: "J:1-1", id_propuesta: "VTA-0300" }];
+    return null; } });
+  const c = cont();
+  await (await import("../modulos/cargas/cargas.js")).default.montar(c, ctx);
+  await esperar(5);
+  const b = c.querySelector('[data-origen="pago_md"]');
+  assert.ok(b.textContent.includes("pagos desde 2026-11-13") && b.textContent.includes("5 disponibles retirados"));
+  assert.ok(![...b.querySelectorAll("button")].some((x) => x.textContent.includes("Cargar archivo")), "no se sube archivo");
+  [...b.querySelectorAll("button")].find((x) => x.textContent.includes("Retiros por pago")).click();
+  await esperar(5);
+  assert.ok(llam.some(([f]) => f === "retiros_pago_lista"));
+  c.remove();
+});
+
+test("Sincronización de pagos: detecta columnas de fecha y monto de lpagos", async () => {
+  const { createRequire } = await import("node:module");
+  const { elegirColumnas } = createRequire(import.meta.url)("../../sync_pagos.js");
+  const cols = [{ column_name: "Ref Pag", data_type: "VARCHAR" }, { column_name: "Sucursal", data_type: "VARCHAR" },
+    { column_name: "Fecha Pago", data_type: "DATE" }, { column_name: "Importe", data_type: "DECIMAL(18,2)" }];
+  assert.deepEqual(elegirColumnas(cols), { fecha: "Fecha Pago", monto: "Importe" });
+  assert.throws(() => elegirColumnas([{ column_name: "Ref Pag", data_type: "VARCHAR" }]), /MD_PAGOS_FECHA/);
+  assert.throws(() => elegirColumnas([{ column_name: "Referencia", data_type: "VARCHAR" }]), /Ref Pag/);
+});

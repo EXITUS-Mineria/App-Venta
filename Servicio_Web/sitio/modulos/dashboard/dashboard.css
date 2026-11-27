@@ -111,3 +111,7 @@
   .dsh-cab { flex-direction: column; text-align: center; }
 }
 @media print { .dsh-filtros, .dsh-metas, .btn, .dsh-buscar { display: none !important; } .dsh-tabla.det, .dsh-tabla.lim { max-height: none; } }
+/* vendedores del Funnel ↔ usuarios */
+.dsh-ligas select.campo { min-width: 220px; }
+.dsh-ligas td button + button { margin-left: 4px; }
+.dsh-aviso { margin: 10px 0; padding: 10px 14px; border-left: 4px solid var(--alerta); background: var(--aviso-bg); border-radius: 8px; }

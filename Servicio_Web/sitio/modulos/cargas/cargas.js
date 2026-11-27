@@ -14,6 +14,8 @@ const ORIGENES = [
     ayuda: "Archivo de pagos. Columnas: vReference o Referencia, FechaPago o Fecha, Monto o Importe." },
   { k: "lista_negra", titulo: "⛔ Lista negra", sw: "excluir_lista_negra",
     ayuda: "Lista de vReference que nunca deben ofrecerse. Basta una columna vReference (o la primera columna)." },
+  { k: "pago_md", titulo: "💳 Pagos en MotherDuck (automático)", sw: "pagos_md_activo", auto: true,
+    ayuda: "Cada 30 min el servidor lee cobranza_db.lpagos (columna «Ref Pag») con los pagos desde la carga de la base vigente. El crédito pagado sale de lo disponible y de cualquier propuesta apartada o en proceso (salvo ventas Vendidas); se avisa a validadores, administradores y al vendedor." },
 ];
 const PARTE = 4000;
 
@@ -72,6 +74,9 @@ export default {
           h("div", { class: "nota" },
             `${numero(r.cargados || 0)} referencias cargadas · ${numero(r.vigentes || 0)} vigentes · fuera de la base: ${numero(r.jyp_fuera || 0)} JyP y ${numero(r.grupos_fuera || 0)} grupos`,
             r.cargado ? ` · último archivo ${r.archivo || ""} (${fecha(r.cargado)}${r.cargado_por ? `, ${r.cargado_por}` : ""})` : ""),
+          o.auto ? sincronizacion(cfg.pagos_md_ultima) : null,
+          o.auto ? h("div", { class: "fila", style: { gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+            h("button", { class: "btn btn-secundario btn-chico", onclick: () => bajarRetiros() }, "⬇ Retiros por pago (últimos 30 días)")) :
           h("div", { class: "fila", style: { gap: "8px", alignItems: "center", flexWrap: "wrap" } },
             input,
             h("button", { class: "btn btn-secundario btn-chico", onclick: () => input.click() }, "⬆ Cargar archivo (reemplaza el anterior)"),
@@ -83,9 +88,9 @@ export default {
       excl.replaceChildren(
         h("h3", {}, "🚫 Exclusiones de la cartera disponible"),
         h("p", { class: "nota", style: { fontSize: ".85rem" } },
-          "Los créditos con promesa de pago, pago reciente o en lista negra dejan de ofrecerse (su estatus pasa a «Promesa de pago», «Pago reciente» o «Lista negra»). ",
+          "Los créditos con promesa de pago, pago reciente, pago en MotherDuck o en lista negra dejan de ofrecerse (su estatus pasa a «Promesa de pago», «Pago reciente», «Retirado por pago» o «Lista negra»). ",
           "En Grupal sale el grupo completo si un integrante está excluido. Al desactivar una exclusión o cuando vence, los créditos regresan como Disponibles. ",
-          "Los créditos que ya estaban apartados en una propuesta no se tocan."),
+          "Los apartados en una propuesta no se tocan, salvo por pago en MotherDuck: ése los quita de la propuesta (excepto ventas Vendidas)."),
         ...bloques,
         h("div", { class: "fila", style: { gap: "8px", marginTop: "8px" } },
           h("button", { class: "btn btn-secundario", onclick: async () => {
@@ -96,12 +101,28 @@ export default {
             try {
               const filas = await ctx.rpc("exclusiones_fuera");
               if (!filas?.length) { toast("No hay créditos fuera de la base por exclusiones.", ""); return; }
-              descargarCSV("creditos_excluidos.csv", [
-                { clave: "tipo", titulo: "Tipo" }, { clave: "vreference", titulo: "vReference" }, { clave: "vgroupid", titulo: "vGroupId" },
-                { clave: "motivo", titulo: "Motivo" }, { clave: "estatus_original", titulo: "Estatus original" }, { clave: "capital", titulo: "Capital" },
-                { clave: "estado", titulo: "Estado" }, { clave: "municipio", titulo: "Municipio" }], filas);
+              const cols = [["tipo", "Tipo"], ["vreference", "vReference"], ["vgroupid", "vGroupId"], ["motivo", "Motivo"],
+                ["estatus_original", "Estatus original"], ["capital", "Capital"], ["estado", "Estado"], ["municipio", "Municipio"]];
+              descargarCSV("creditos_excluidos.csv", cols.map(([, t]) => t), filas.map((f) => Object.fromEntries(cols.map(([c, t]) => [t, f[c] ?? ""]))));
             } catch (e) { toast(e.message, "mal", 8000); }
           } }, "⬇ Créditos excluidos (CSV)")));
+    }
+
+    function sincronizacion(u) {
+      if (!u || typeof u !== "object") return h("div", { class: "nota" }, "Sin sincronizaciones todavía. Requiere MOTHERDUCK_TOKEN y SUPABASE_SERVICE_ROLE_KEY en Railway.");
+      if (u.error) return h("div", { class: "nota", style: { color: "var(--rojo)" } }, `Última sincronización con error (${fecha(u.fecha)}): ${u.error}`);
+      return h("div", { class: "nota" }, `Última sincronización ${fecha(u.fecha)} · pagos desde ${u.desde || u.corte} · ${numero(u.en_cartera || 0)} con pago en cartera · `,
+        `${numero(u.nuevos || 0)} nuevos · ${numero(u.retirados_disponibles || 0)} disponibles retirados · ${numero(u.propuestas || 0)} propuesta(s) ajustadas`);
+    }
+    async function bajarRetiros() {
+      try {
+        const filas = await ctx.rpc("retiros_pago_lista", { p_dias: 30 });
+        if (!filas?.length) { toast("Sin retiros por pago en los últimos 30 días.", ""); return; }
+        const ACC = { quitado_de_propuesta: "Quitado de propuesta", retirado_disponible: "Retirado de disponibles", aviso_venta_funnel: "Aviso venta en Funnel" };
+        descargarCSV("retiros_por_pago.csv", ["Fecha", "Accion", "vReference", "Partida", "Propuesta", "Folio", "Fecha pago", "Monto"],
+          filas.map((x) => ({ Fecha: fecha(x.creado), Accion: ACC[x.accion] || x.accion, vReference: x.vreference, Partida: x.clave || "", Propuesta: x.id_propuesta || "",
+            Folio: x.folio || "", "Fecha pago": x.fecha_pago || "", Monto: x.monto ?? "" })));
+      } catch (e) { toast(e.message, "mal", 8000); }
     }
 
     async function cargar(o, archivo) {

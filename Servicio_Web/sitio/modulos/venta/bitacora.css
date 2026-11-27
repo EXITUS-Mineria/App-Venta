@@ -37,3 +37,6 @@
 .bit.con-detalle .bit-chip { min-width: 96px; padding: 4px 8px; }
 .bit.con-detalle .bit-chip b { font-size: 1.05rem; }
 .bit-comprador { margin: 4px 0 2px; font-size: .95rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* vigencia del apartado (EN REVISIÓN) */
+.bit-vence { font-size: .75rem; color: var(--tinta-3); margin-top: 2px; white-space: nowrap; }
+.bit-vence.pronto { color: var(--rojo); font-weight: 600; }

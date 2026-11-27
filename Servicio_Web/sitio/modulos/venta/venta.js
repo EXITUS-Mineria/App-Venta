@@ -271,8 +271,12 @@ export default {
           p_tipo_venta: est.tipo, p_capital_objetivo: est.objetivo, p_centavos: est.centavos,
           p_refs: refs, p_grupos: grupos, p_comprador: comprador,
         });
+        let vence = null;
+        try { vence = (await ctx.sb.from("propuestas").select("vence").eq("id_propuesta", r.id_propuesta).maybeSingle()).data?.vence; } catch { /* sin vigencia */ }
         await avisar(`Propuesta ${r.id_propuesta}`,
           `Se apartó y quedó EN REVISIÓN.\nComprador: ${r.comprador}\nCapital: ${dinero(r.capital)}\nValor de venta: ${dinero(r.valor_venta)}\n\n` +
+          (vence ? `Vigencia del apartado: hasta el ${new Date(vence).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}. ` +
+            "Si no se aprueba antes, los créditos se liberan solos.\n\n" : "") +
           "Se avisó a los validadores. Puedes seguir su estatus en la Bitácora.");
         est.seleccion.clear();
       } catch (e) {
