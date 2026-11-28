@@ -1,6 +1,7 @@
 // ============================================================
 // MÓDULO: Armar propuesta de venta (JyP / Grupal / Dual)
 // ============================================================
+import { avisoVigencia, textoAlApartar, TEXTO_VIGENCIA } from "./vigencia.js";
 import { sugerir, terminos, mapearJyP, mapearGrupo, aCandidato, rangoObjetivo } from "./cartera.js";
 
 // Se reexporta para no romper a quien importaba el optimizador desde este módulo.
@@ -122,7 +123,7 @@ export default {
     });
 
     const der = h("section", { class: "venta-der" },
-      banner,
+      banner, comp ? null : avisoVigencia(h),
       h("div", { class: "venta-acciones" },
         h("button", { class: "btn btn-secundario", onclick: () => raiz.classList.toggle("sin-panel") }, "◀ Panel"),
         h("button", { class: "btn btn-primario", onclick: () => aplicar() }, "🔎 Aplicar filtros"),
@@ -263,7 +264,7 @@ export default {
       const ok = await confirmar("Apartar propuesta",
         `Usuario: ${ctx.perfil.nombre || ctx.perfil.email}\nComprador: ${comprador}\nCapital: ${dinero(cap)}\nCentavos por peso: ${est.centavos}\n` +
         `Valor de venta: ${dinero(cap * est.centavos)}\nPartidas: ${refs.length} JyP + ${grupos.length} grupos\n\n` +
-        "Se apartarán y se enviará a revisión del validador.", "Apartar y enviar");
+        "Se apartarán y se enviará a revisión del validador.\n\n" + TEXTO_VIGENCIA, "Apartar y enviar");
       if (!ok) return;
       btnApartar.disabled = true;
       try {
@@ -271,12 +272,10 @@ export default {
           p_tipo_venta: est.tipo, p_capital_objetivo: est.objetivo, p_centavos: est.centavos,
           p_refs: refs, p_grupos: grupos, p_comprador: comprador,
         });
-        let vence = null;
-        try { vence = (await ctx.sb.from("propuestas").select("vence").eq("id_propuesta", r.id_propuesta).maybeSingle()).data?.vence; } catch { /* sin vigencia */ }
+        const vig = await textoAlApartar(ctx, r.id_propuesta);
         await avisar(`Propuesta ${r.id_propuesta}`,
           `Se apartó y quedó EN REVISIÓN.\nComprador: ${r.comprador}\nCapital: ${dinero(r.capital)}\nValor de venta: ${dinero(r.valor_venta)}\n\n` +
-          (vence ? `Vigencia del apartado: hasta el ${new Date(vence).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}. ` +
-            "Si no se aprueba antes, los créditos se liberan solos.\n\n" : "") +
+          vig + "\n\n" +
           "Se avisó a los validadores. Puedes seguir su estatus en la Bitácora.");
         est.seleccion.clear();
       } catch (e) {

@@ -993,3 +993,16 @@ test("Sincronización de pagos: detecta columnas de fecha y monto de lpagos", as
   assert.throws(() => elegirColumnas([{ column_name: "Ref Pag", data_type: "VARCHAR" }]), /MD_PAGOS_FECHA/);
   assert.throws(() => elegirColumnas([{ column_name: "Referencia", data_type: "VARCHAR" }]), /Ref Pag/);
 });
+
+test("Venta y Propuesta IA avisan la vigencia de 3 días naturales del apartado", async () => {
+  const { TEXTO_VIGENCIA, avisoVigencia, VIGENCIA_DIAS } = await import("../modulos/venta/vigencia.js");
+  assert.equal(VIGENCIA_DIAS, 3);
+  assert.ok(TEXTO_VIGENCIA.includes("3 días naturales") && TEXTO_VIGENCIA.includes("disponibles para vender"));
+  const ctx = await ctxMontaje({ rpc: () => [] });
+  assert.ok(avisoVigencia(ctx.ui.h).textContent.includes("3 días naturales"));
+  const c = cont();
+  await (await import("../modulos/propuesta_ia/propuesta_ia.js")).default.montar(c, ctx);
+  await esperar(5);
+  assert.ok(c.querySelector(".aviso-vigencia")?.textContent.includes("se liberan solos"));
+  c.remove();
+});

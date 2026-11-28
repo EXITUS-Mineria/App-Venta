@@ -320,3 +320,7 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 /* Fila con cambios sin guardar */
 .tabla tr.editado td { background: var(--aviso-suave) !important; }
 .tabla td .campo { min-width: 120px; }
+
+/* Aviso de vigencia del apartado (Venta y Propuesta IA) */
+.aviso-vigencia { margin: 0 0 10px; padding: 9px 14px; border-left: 4px solid var(--alerta); background: var(--aviso-bg); border-radius: var(--r); font-size: .9rem; line-height: 1.4; }
+.aviso-vigencia b { color: var(--tinta); }
