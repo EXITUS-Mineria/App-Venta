@@ -55,7 +55,8 @@ Servicio_Web/
 │       ├── 47_documentos_por_comprador.sql ← documentos del comprador compartidos entre sus ventas (por venta sólo el pago)
 │       ├── 48_brokers.sql ← brokers: alta, validación de documentos, resumen de cartera y propuesta de inversión ($0.14 JyP / $0.26 Grupal)
 │       ├── 49_vigencia_vendedores_pagos.sql ← vigencia de 3 días del apartado (pg_cron), vendedores del Funnel ↔ usuarios, retiro por pago (MotherDuck)
-│       └── 50_control_documental.sql ← vendidos fuera de disponibles + perfil Control documental (revisión, expedientes, fecha de entrega)
+│       ├── 50_control_documental.sql ← vendidos fuera de disponibles + perfil Control documental (revisión, expedientes, fecha de entrega)
+│       └── 51_bases_web.sql ← Control documental sube Base JyP / Grupal desde el sitio; pg_cron la publica
 │   └── functions/enviar-propuesta/ ← Edge Function: aviso por correo (Microsoft 365) y Excel interno
 ├── cargar_supabase.py         ← aplica SQL, sube bases, migra apartados, da admin
 ├── CARGAR_SUPABASE.bat
