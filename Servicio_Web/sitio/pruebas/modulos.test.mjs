@@ -1006,3 +1006,41 @@ test("Venta y Propuesta IA avisan la vigencia de 3 días naturales del apartado"
   assert.ok(c.querySelector(".aviso-vigencia")?.textContent.includes("se liberan solos"));
   c.remove();
 });
+
+// ---------- Control documental ----------
+test("Control documental: bandeja, detalle debajo de la venta con alertas y confirmación con fecha de entrega", async () => {
+  const llam = [];
+  const venta = { folio: "VTA-0300", estatus: "en_revision", comprador: "Fondo A", tipo: "JyP", capital: 1000, partidas: 2, grupos: 0,
+    exp_pendientes: 0, exp_existen: 1, exp_no_existen: 1, pag_pendientes: 0, alertas: 1, limite: "2099-12-01", vendedor: "Sandibel" };
+  const ctx = await ctxMontaje({ perfil: { rol: "control_doc" }, rpc: (fn, a) => { llam.push([fn, a]);
+    if (fn === "cd_bandeja") return [venta];
+    if (fn === "cd_partidas_de") return [
+      { id: 1, tipo: "JyP", vreference: "1-1", capital: 500, alerta: "Vendido en VTA-0200 (Vendida)", expediente: "existe", pagare: "existe" },
+      { id: 2, tipo: "JyP", vreference: "2-2", capital: 500, alerta: null, expediente: "no_existe", pagare: "existe" }];
+    if (fn === "cd_confirmar") return { partidas: 2, existen: 1 };
+    return null; } });
+  const mod = (await import("../modulos/control_doc/control_doc.js")).default;
+  assert.deepEqual(mod.roles, ["control_doc", "auxiliar"]);
+  const c = cont();
+  await mod.montar(c, ctx);
+  await esperar(5);
+  const tr = fila(c, "VTA-0300");
+  tr.querySelector("td").dispatchEvent(new window.Event("click", { bubbles: true }));
+  await esperar(10);
+  const det = c.querySelector("tr.cd-det");
+  assert.equal(det.previousElementSibling, tr, "detalle debajo de la venta");
+  assert.ok(det.textContent.includes("Vendido en VTA-0200"));
+  assert.equal(det.querySelectorAll("tr.cd-alerta").length, 1);
+  det.querySelector('input[type="date"]').value = "2099-12-05";
+  [...det.querySelectorAll("button")].find((b) => b.textContent.startsWith("Confirmar revisión")).click();
+  await esperar(10);
+  assert.ok(llam.some(([f, a]) => f === "cd_confirmar" && a.p_folio === "VTA-0300" && a.p_fecha_entrega === "2099-12-05"));
+  c.remove();
+});
+
+test("Control documental: lee su archivo de control por vReference / vGroupId", async () => {
+  const { extraerControl } = await import("../modulos/control_doc/control_doc.js");
+  assert.deepEqual(extraerControl([["vReference", "vGroupId", "Folio"], ["1-1", "", "VTA-1"], ["", "G9", "VTA-2"], ["", "", ""]]),
+    [{ vreference: "1-1", vgroupid: "", referencia: "VTA-1" }, { vreference: "", vgroupid: "G9", referencia: "VTA-2" }]);
+  assert.deepEqual(extraerControl([["Nombre"], ["x"]]), []);
+});

@@ -32,6 +32,11 @@
       "activo": true
     },
     {
+      "id": "control_doc",
+      "archivo": "control_doc/control_doc.js",
+      "activo": true
+    },
+    {
       "id": "brokers",
       "archivo": "brokers/brokers.js",
       "activo": true

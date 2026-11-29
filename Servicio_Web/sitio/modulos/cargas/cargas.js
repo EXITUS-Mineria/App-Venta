@@ -14,6 +14,8 @@ const ORIGENES = [
     ayuda: "Archivo de pagos. Columnas: vReference o Referencia, FechaPago o Fecha, Monto o Importe." },
   { k: "lista_negra", titulo: "⛔ Lista negra", sw: "excluir_lista_negra",
     ayuda: "Lista de vReference que nunca deben ofrecerse. Basta una columna vReference (o la primera columna)." },
+  { k: "vendido", titulo: "🧾 Vendidos en ventas anteriores (automático)", sw: "excluir_vendidos", auto: true,
+    ayuda: "Todo crédito que ya está en la base de una venta (histórico de ventas) sale de lo disponible; en Grupal sale el grupo completo. Se reaplica solo al cargar ventas al histórico." },
   { k: "pago_md", titulo: "💳 Pagos en MotherDuck (automático)", sw: "pagos_md_activo", auto: true,
     ayuda: "Cada 30 min el servidor lee cobranza_db.lpagos (columna «Ref Pag») con los pagos desde la carga de la base vigente. El crédito pagado sale de lo disponible y de cualquier propuesta apartada o en proceso (salvo ventas Vendidas); se avisa a validadores, administradores y al vendedor." },
 ];
@@ -74,9 +76,9 @@ export default {
           h("div", { class: "nota" },
             `${numero(r.cargados || 0)} referencias cargadas · ${numero(r.vigentes || 0)} vigentes · fuera de la base: ${numero(r.jyp_fuera || 0)} JyP y ${numero(r.grupos_fuera || 0)} grupos`,
             r.cargado ? ` · último archivo ${r.archivo || ""} (${fecha(r.cargado)}${r.cargado_por ? `, ${r.cargado_por}` : ""})` : ""),
-          o.auto ? sincronizacion(cfg.pagos_md_ultima) : null,
-          o.auto ? h("div", { class: "fila", style: { gap: "8px", alignItems: "center", flexWrap: "wrap" } },
-            h("button", { class: "btn btn-secundario btn-chico", onclick: () => bajarRetiros() }, "⬇ Retiros por pago (últimos 30 días)")) :
+          o.k === "pago_md" ? sincronizacion(cfg.pagos_md_ultima) : null,
+          o.auto ? (o.k === "pago_md" ? h("div", { class: "fila", style: { gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+            h("button", { class: "btn btn-secundario btn-chico", onclick: () => bajarRetiros() }, "⬇ Retiros por pago (últimos 30 días)")) : null) :
           h("div", { class: "fila", style: { gap: "8px", alignItems: "center", flexWrap: "wrap" } },
             input,
             h("button", { class: "btn btn-secundario btn-chico", onclick: () => input.click() }, "⬆ Cargar archivo (reemplaza el anterior)"),

@@ -242,7 +242,7 @@ begin
            (select count(*) from v where v.etiqueta = o.etiqueta),
            (select count(*) from public.cartera_jyp j where j.estatus_origen is not null and j.estatus_base = o.etiqueta),
            (select count(distinct g.vgroupid) from public.cartera_grupal g where g.estatus_origen is not null and g.estatus_base = o.etiqueta),
-           (select max(e.archivo) from public.exclusiones_credito e where e.origen = o.origen and e.cargado = (select max(cargado) from public.exclusiones_credito where exclusiones_credito.origen = o.origen)),
+           (select max(e.archivo) from public.exclusiones_credito e where e.origen = o.origen and e.cargado = (select max(x2.cargado) from public.exclusiones_credito x2 where x2.origen = o.origen)),
            (select max(e.cargado) from public.exclusiones_credito e where e.origen = o.origen),
            (select max(e.cargado_por) from public.exclusiones_credito e where e.origen = o.origen),
            public._config_si(o.clave)

@@ -54,7 +54,8 @@ Servicio_Web/
 │       ├── 46_tienda_paquetes_auto.sql ← paquetes de $10,000 por estado/municipio, ofertas en estados sin venta reciente, carrito
 │       ├── 47_documentos_por_comprador.sql ← documentos del comprador compartidos entre sus ventas (por venta sólo el pago)
 │       ├── 48_brokers.sql ← brokers: alta, validación de documentos, resumen de cartera y propuesta de inversión ($0.14 JyP / $0.26 Grupal)
-│       └── 49_vigencia_vendedores_pagos.sql ← vigencia de 3 días del apartado (pg_cron), vendedores del Funnel ↔ usuarios, retiro por pago (MotherDuck)
+│       ├── 49_vigencia_vendedores_pagos.sql ← vigencia de 3 días del apartado (pg_cron), vendedores del Funnel ↔ usuarios, retiro por pago (MotherDuck)
+│       └── 50_control_documental.sql ← vendidos fuera de disponibles + perfil Control documental (revisión, expedientes, fecha de entrega)
 │   └── functions/enviar-propuesta/ ← Edge Function: aviso por correo (Microsoft 365) y Excel interno
 ├── cargar_supabase.py         ← aplica SQL, sube bases, migra apartados, da admin
 ├── CARGAR_SUPABASE.bat
