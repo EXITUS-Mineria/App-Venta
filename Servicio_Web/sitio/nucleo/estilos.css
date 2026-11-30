@@ -84,7 +84,27 @@ h1, h2, h3, h4 { font-weight: 600; color: var(--tinta); overflow-wrap: break-wor
 a { color: var(--info); }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
-.cargando-pantalla { display: grid; place-items: center; height: 100vh; color: var(--tinta-3); }
+
+/* Tipografía: una sola escala para todo el sitio. Los números van tabulares para que
+   las cifras de capital no bailen al cambiar de fila o de pantalla. */
+h1, h2, h3, h4 { margin: 0 0 .35em; line-height: 1.18; letter-spacing: -.01em; font-weight: 700; }
+h1 { font-size: 1.9rem; letter-spacing: -.022em; }
+h2 { font-size: 1.42rem; }
+h3 { font-size: 1.06rem; }
+h4 { font-size: .95rem; }
+p { margin: 0 0 .7em; }
+p:last-child { margin-bottom: 0; }
+.num, .kpi .v, .tabla td.num, .dinero { font-variant-numeric: tabular-nums; }
+
+.cargando-pantalla {
+  display: grid; place-items: center; gap: 12px; height: 100vh;
+  color: var(--texto-2); background: var(--fondo); font-weight: 600; letter-spacing: .04em;
+  animation: aparece .4s ease both;
+}
+.cargando-pantalla::before {
+  content: "💼"; display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 12px; background: var(--tinta); border-bottom: 3px solid var(--rojo); font-size: 1.1rem;
+}
 .ic { display: inline-flex; width: 17px; height: 17px; flex: none; }
 .ic svg { width: 100%; height: 100%; }
 
