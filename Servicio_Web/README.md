@@ -53,11 +53,13 @@ Servicio_Web/
 │       ├── 45_compradores_tienda.sql ← compras del año por comprador, zonas recurrentes y Tienda de paquetes del portal
 │       ├── 46_tienda_paquetes_auto.sql ← paquetes de $10,000 por estado/municipio, ofertas en estados sin venta reciente, carrito
 │       ├── 47_documentos_por_comprador.sql ← documentos del comprador compartidos entre sus ventas (por venta sólo el pago)
-│       └── 48_brokers.sql ← brokers: alta, validación de documentos, resumen de cartera y propuesta de inversión ($0.14 JyP / $0.26 Grupal)
+│       ├── 48_brokers.sql ← brokers: alta, validación de documentos, resumen de cartera y propuesta de inversión ($0.14 JyP / $0.26 Grupal)
+│       ├── 49_vigencia_vendedores_pagos.sql ← vigencia de 3 días del apartado (pg_cron), vendedores del Funnel ↔ usuarios, retiro por pago (MotherDuck)
+│       └── 50_control_documental.sql ← vendidos fuera de disponibles + perfil Control documental (revisión, expedientes, fecha de entrega)
 │   └── functions/enviar-propuesta/ ← Edge Function: aviso por correo (Microsoft 365) y Excel interno
 ├── cargar_supabase.py         ← aplica SQL, sube bases, migra apartados, da admin
 ├── CARGAR_SUPABASE.bat
-├── server.js / package.json   ← servidor para Railway (sin dependencias)
+├── inicio.js / server.js / sync_pagos.js / package.json ← Railway: sitio estático + sincronización de pagos MotherDuck (dependencia: pg)
 └── README.md
 ```
 
@@ -167,7 +169,10 @@ fecha compromiso y si va retrasada. Los plazos se cambian en 🏢 Compradores �
    - 4) Tu correo → te vuelve **administrador**
 5. **Railway**: *New Project › Deploy from GitHub repo* (carpeta raíz `Servicio_Web`) o, con la CLI,
    desde esta carpeta: `railway login`, `railway init`, `railway up`. Railway detecta `package.json`
-   y corre `npm start`. En *Settings › Networking › Generate Domain* obtienes la dirección https.
+   y corre `npm start` (= `node inicio.js`). En *Settings › Networking › Generate Domain* obtienes la dirección https.
+   Variables (*Variables*): `MOTHERDUCK_TOKEN` y `SUPABASE_SERVICE_ROLE_KEY` (Supabase › Settings › API) activan la
+   sincronización de pagos cada 30 min (cobranza_db.lpagos, «Ref Pag»). Opcionales: `MD_PAGOS_FECHA`, `MD_PAGOS_MONTO`,
+   `MOTHERDUCK_PG_HOST`, `PAGOS_CADA_MIN`. Ver `sync_pagos.js`.
 6. **Supabase › Authentication › URL Configuration**: pon la dirección de Railway en *Site URL*
    (para que funcione "¿Olvidaste tu contraseña?").
 

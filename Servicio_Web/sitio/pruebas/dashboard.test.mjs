@@ -61,3 +61,34 @@ test("dashboard: el vendedor ve sólo su resultado contra su meta", async () => 
   assert.ok(![...c.querySelectorAll("button")].some((b) => b.textContent.includes("⚙ Metas")));
   assert.ok(![...c.querySelectorAll("label")].some((l) => l.textContent === "VENDEDOR"));
 });
+
+test("dashboard: vendedor sin liga ve el aviso; el admin liga el nombre del Funnel con el usuario", async () => {
+  const ctxV = await ctxMontaje({ perfil: { rol: "vendedor", nombre: "Sandibel Lara" },
+    rpc: (fn) => (fn === "dashboard_datos" ? [] : fn === "dashboard_metas_lista" ? METAS : null) });
+  const cv = cont();
+  await (await import("../modulos/dashboard/dashboard.js")).default.montar(cv, ctxV);
+  await esperar(5);
+  assert.ok(!cv.querySelector(".dsh-aviso").hidden, "aviso de usuario sin ligar");
+  cv.remove();
+
+  const llam = [];
+  const ctx = await ctxMontaje({ perfil: { rol: "admin" }, esAdmin: true, rpc: (fn, a) => { llam.push([fn, a]);
+    if (fn === "dashboard_datos") return [];
+    if (fn === "dashboard_metas_lista") return METAS;
+    if (fn === "vendedores_ligas") return [{ alias: "Sandibel Lara Lopez", ventas: 47, vendidas: 40, sin_usuario: 47, user_id: null, sugerido: "u-s", sugerido_nombre: "Sandibel Lara" }];
+    if (fn === "funnel_vendedores") return [{ user_id: "u-s", nombre: "Sandibel Lara", rol: "vendedor" }, { user_id: "u-r", nombre: "Ruben", rol: "vendedor" }];
+    if (fn === "vendedor_ligar") return 47;
+    return null; } });
+  const c = cont();
+  await (await import("../modulos/dashboard/dashboard.js")).default.montar(c, ctx);
+  await esperar(5);
+  [...c.querySelectorAll("button")].find((b) => b.textContent === "Vendedores ↔ usuarios").click();
+  await esperar(5);
+  const panel = c.querySelector(".dsh-ligas");
+  assert.ok(panel.textContent.includes("Sandibel Lara Lopez") && panel.textContent.includes("Sugerido"));
+  assert.equal(panel.querySelector("select").value, "u-s", "preselecciona el usuario sugerido");
+  [...panel.querySelectorAll("button")].find((b) => b.textContent === "Ligar").click();
+  await esperar(5);
+  assert.ok(llam.some(([f, a]) => f === "vendedor_ligar" && a.p_alias === "Sandibel Lara Lopez" && a.p_user === "u-s"));
+  c.remove();
+});

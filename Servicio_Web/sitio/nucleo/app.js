@@ -45,7 +45,7 @@ const SVG = {
 const ICONO_MODULO = {
   venta: "venta", propuesta_ia: "ia", bitacora: "bitacora", funnel: "funnel", dashboard: "grafica", compradores: "edificio",
   restituciones: "restituir", duplicados: "duplicados", revision: "control", subbases: "capas", usuarios: "usuarios",
-  cargas: "base", juridico: "juridico", ejemplo: "plantilla", brokers: "maletin",
+  cargas: "base", juridico: "juridico", ejemplo: "plantilla", brokers: "maletin", control_doc: "carpeta",
   b_inicio: "inicio", b_cartera: "grafica", b_inversion: "inversion", b_propuestas: "documento", b_documentos: "carpeta",
   inicio: "inicio", tienda: "bolsa", solicitar: "carrito", propuestas: "documento", compras: "control",
 };

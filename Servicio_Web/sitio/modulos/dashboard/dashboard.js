@@ -67,6 +67,11 @@ export default {
     const selEst = h("select", { class: "campo", onchange: () => pintar() }, opt("", "Todos"), ...["Vendida", "Propuesta", "Cancelada"].map((t) => opt(t)));
     const filtro = (t, el) => h("div", { class: "dsh-filtro" }, h("label", {}, t), el);
     const btnMetas = ctx.esAdmin ? h("button", { class: "btn btn-secundario", onclick: () => panelMetas() }, "⚙ Metas") : null;
+    const btnLigas = ctx.esAdmin ? h("button", { class: "btn btn-secundario", title: "Liga el nombre del vendedor en el Funnel con su usuario", onclick: () => panelLigas() }, "Vendedores ↔ usuarios") : null;
+    const panelLigasEl = h("div", { class: "dsh-metas dsh-ligas", hidden: true });
+    const avisoSinLiga = h("div", { class: "dsh-aviso", hidden: true },
+      "Tu usuario aún no está ligado con tu nombre en el Funnel, por eso tu venta sale en $0. ",
+      "Pide a un administrador que lo ligue en Dashboard › «Vendedores ↔ usuarios».");
 
     const cab = h("div", { class: "dsh-cab" });
     const k = {};
@@ -92,8 +97,8 @@ export default {
       h("div", { class: "dsh-filtros" }, filtro("AÑO", selAnio), filtro("MES", selMes), filtro("ZONA", selZona), filtro("TIPO", selTipo),
         soloPropio ? null : filtro("VENDEDOR", selVend), filtro("ESTATUS", selEst),
         h("div", { class: "dsh-acc" }, h("button", { class: "btn btn-secundario", onclick: () => limpiar() }, "✕ Limpiar"),
-          h("button", { class: "btn btn-secundario", onclick: () => cargar() }, "⟳"), btnMetas)),
-      panelMetasEl,
+          h("button", { class: "btn btn-secundario", onclick: () => cargar() }, "⟳"), btnMetas, btnLigas)),
+      panelMetasEl, panelLigasEl, avisoSinLiga,
       seccion(1, soloPropio ? "Mi resultado del mes" : "Resultado del mes", "Vendida contra la meta"),
       h("div", { class: "dsh-kpis" }, kpiEl("gen", "🎯 AVANCE DE LA META", true), kpiEl("ven", "💰 VENDIDO"), kpiEl("fal", "⏳ FALTA PARA LA META"),
         kpiEl("pro", "📈 PROYECCIÓN AL CIERRE"), kpiEl("prop", "📝 EN PROPUESTA")),
@@ -118,6 +123,7 @@ export default {
         const [filas, ms] = await Promise.all([ctx.rpc("dashboard_datos", { p_anio: anio }), ctx.rpc("dashboard_metas_lista")]);
         datos = (filas || []).map((r) => ({ ...r, monto_venta: Number(r.monto_venta || 0), capital: Number(r.capital || 0), mes: Number(r.mes || 0) }));
         metas = Object.fromEntries((ms || []).map((m) => [m.clave, Number(m.valor)]));
+        avisoSinLiga.hidden = !(soloPropio && !datos.some((r) => r.es_mio));
         anioCargado = anio;
         const vendedores = [...new Set(datos.map((r) => r.vendedor).filter(Boolean))].sort();
         const prev = selVend.value;
@@ -312,6 +318,36 @@ export default {
             try { await ctx.rpc("dashboard_guardar_meta", { p_clave: `vendedor:${nuevoNom.value.trim()}`, p_valor: Number(nuevoVal.value) });
               panelMetasEl.hidden = true; await cargar(); panelMetas(); } catch (e) { toast(e.message, "mal"); } } }, "Agregar")));
       panelMetasEl.hidden = false;
+    }
+
+    // ---------- vendedores del Funnel ↔ usuarios (validador / admin) ----------
+    async function panelLigas() {
+      if (!panelLigasEl.hidden) { panelLigasEl.hidden = true; return; }
+      let ligas, usuarios;
+      try { [ligas, usuarios] = await Promise.all([ctx.rpc("vendedores_ligas"), ctx.rpc("funnel_vendedores")]); }
+      catch (e) { toast(e.message, "mal"); return; }
+      const filas = (ligas || []).map((l) => {
+        const sel = h("select", { class: "campo" }, opt("", "— Sin ligar —"), ...(usuarios || []).map((u) => opt(u.user_id, `${u.nombre} (${u.rol})`)));
+        sel.value = l.user_id || l.sugerido || "";
+        const estado = l.user_id ? h("span", { class: "dsh-pill vendido" }, "Ligado")
+          : l.sugerido ? h("span", { class: "dsh-pill propuesta" }, "Sugerido") : h("span", { class: "dsh-pill" }, "Sin ligar");
+        return h("tr", {},
+          h("td", { class: "izq" }, h("b", {}, l.alias)), h("td", {}, numero(l.ventas)), h("td", {}, numero(l.vendidas)), h("td", {}, numero(l.sin_usuario)),
+          h("td", {}, estado), h("td", { class: "izq" }, sel),
+          h("td", {}, h("button", { class: "btn btn-marca btn-chico", onclick: async () => {
+            if (!sel.value) { toast("Elige el usuario.", "mal"); return; }
+            try { const n = await ctx.rpc("vendedor_ligar", { p_alias: l.alias, p_user: sel.value }); toast(`«${l.alias}» ligado: ${numero(n)} venta(s) actualizadas.`, "bien"); panelLigasEl.hidden = true; await cargar(); panelLigas(); }
+            catch (e) { toast(e.message, "mal"); } } }, "Ligar"),
+            l.user_id ? h("button", { class: "btn btn-secundario btn-chico", onclick: async () => {
+              try { await ctx.rpc("vendedor_desligar", { p_alias: l.alias }); toast("Liga quitada.", "bien"); panelLigasEl.hidden = true; await cargar(); panelLigas(); }
+              catch (e) { toast(e.message, "mal"); } } }, "Quitar") : null));
+      });
+      panelLigasEl.replaceChildren(h("h3", {}, "Vendedores del Funnel ↔ usuarios"),
+        h("p", { class: "nota" }, "Cada nombre como aparece en el Funnel (SharePoint) se liga con el usuario del sistema. Sus ventas pasan a ser suyas: ",
+          "las ve en su Dashboard y en el Funnel. Las ventas nuevas con ese nombre se ligan solas. «Sugerido» = el nombre del usuario coincide."),
+        h("div", { class: "dsh-tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ...["Nombre en el Funnel", "Ventas", "Vendidas", "Sin usuario", "Estado", "Usuario", ""].map((t) => h("th", {}, t)))),
+          h("tbody", {}, ...filas))));
+      panelLigasEl.hidden = false;
     }
 
     await cargar();

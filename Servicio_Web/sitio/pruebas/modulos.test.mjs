@@ -954,3 +954,93 @@ test("Brokers (interno): el detalle se abre debajo del broker y permite aprobar 
   assert.ok(llam.some(([f, a]) => f === "broker_revisar_documento" && a.p_id === 11 && a.p_estatus === "aprobado"));
   c.remove();
 });
+
+// ---------- Vigencia de propuestas y pagos MotherDuck ----------
+test("Bitácora: venceEn muestra el tiempo que le queda al apartado", async () => {
+  const { venceEn } = await import("../modulos/venta/bitacora.js");
+  const ahora = Date.parse("2026-11-27T12:00:00Z");
+  assert.equal(venceEn("2026-11-30T12:00:00Z", ahora), "Vence en 3 d 0 h");
+  assert.equal(venceEn("2026-11-27T17:30:00Z", ahora), "Vence en 5 h");
+  assert.equal(venceEn("2026-11-27T12:20:00Z", ahora), "Vence en 20 min");
+  assert.ok(venceEn("2026-11-27T11:00:00Z", ahora).startsWith("Vencida"));
+});
+
+test("Bases: pagos en MotherDuck es automático, muestra la última sincronización y baja los retiros", async () => {
+  const llam = [];
+  const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]);
+    if (fn === "exclusiones_resumen") return [{ origen: "pago_md", cargados: 120, vigentes: 120, jyp_fuera: 30, grupos_fuera: 4, activo: true }];
+    if (fn === "config_lista") return [{ clave: "pagos_md_activo", valor: true }, { clave: "pagos_md_ultima", valor: { fecha: "2026-11-27T20:00:00Z", desde: "2026-11-13", en_cartera: 120, nuevos: 7, retirados_disponibles: 5, propuestas: 1 } }];
+    if (fn === "retiros_pago_lista") return [{ creado: "2026-11-27T20:00:00Z", accion: "quitado_de_propuesta", vreference: "1-1", clave: "J:1-1", id_propuesta: "VTA-0300" }];
+    return null; } });
+  const c = cont();
+  await (await import("../modulos/cargas/cargas.js")).default.montar(c, ctx);
+  await esperar(5);
+  const b = c.querySelector('[data-origen="pago_md"]');
+  assert.ok(b.textContent.includes("pagos desde 2026-11-13") && b.textContent.includes("5 disponibles retirados"));
+  assert.ok(![...b.querySelectorAll("button")].some((x) => x.textContent.includes("Cargar archivo")), "no se sube archivo");
+  [...b.querySelectorAll("button")].find((x) => x.textContent.includes("Retiros por pago")).click();
+  await esperar(5);
+  assert.ok(llam.some(([f]) => f === "retiros_pago_lista"));
+  c.remove();
+});
+
+test("Sincronización de pagos: detecta columnas de fecha y monto de lpagos", async () => {
+  const { createRequire } = await import("node:module");
+  const { elegirColumnas } = createRequire(import.meta.url)("../../sync_pagos.js");
+  const cols = [{ column_name: "Ref Pag", data_type: "VARCHAR" }, { column_name: "Sucursal", data_type: "VARCHAR" },
+    { column_name: "Fecha Pago", data_type: "DATE" }, { column_name: "Importe", data_type: "DECIMAL(18,2)" }];
+  assert.deepEqual(elegirColumnas(cols), { fecha: "Fecha Pago", monto: "Importe" });
+  assert.throws(() => elegirColumnas([{ column_name: "Ref Pag", data_type: "VARCHAR" }]), /MD_PAGOS_FECHA/);
+  assert.throws(() => elegirColumnas([{ column_name: "Referencia", data_type: "VARCHAR" }]), /Ref Pag/);
+});
+
+test("Venta y Propuesta IA avisan la vigencia de 3 días naturales del apartado", async () => {
+  const { TEXTO_VIGENCIA, avisoVigencia, VIGENCIA_DIAS } = await import("../modulos/venta/vigencia.js");
+  assert.equal(VIGENCIA_DIAS, 3);
+  assert.ok(TEXTO_VIGENCIA.includes("3 días naturales") && TEXTO_VIGENCIA.includes("disponibles para vender"));
+  const ctx = await ctxMontaje({ rpc: () => [] });
+  assert.ok(avisoVigencia(ctx.ui.h).textContent.includes("3 días naturales"));
+  const c = cont();
+  await (await import("../modulos/propuesta_ia/propuesta_ia.js")).default.montar(c, ctx);
+  await esperar(5);
+  assert.ok(c.querySelector(".aviso-vigencia")?.textContent.includes("se liberan solos"));
+  c.remove();
+});
+
+// ---------- Control documental ----------
+test("Control documental: bandeja, detalle debajo de la venta con alertas y confirmación con fecha de entrega", async () => {
+  const llam = [];
+  const venta = { folio: "VTA-0300", estatus: "en_revision", comprador: "Fondo A", tipo: "JyP", capital: 1000, partidas: 2, grupos: 0,
+    exp_pendientes: 0, exp_existen: 1, exp_no_existen: 1, pag_pendientes: 0, alertas: 1, limite: "2099-12-01", vendedor: "Sandibel" };
+  const ctx = await ctxMontaje({ perfil: { rol: "control_doc" }, rpc: (fn, a) => { llam.push([fn, a]);
+    if (fn === "cd_bandeja") return [venta];
+    if (fn === "cd_partidas_de") return [
+      { id: 1, tipo: "JyP", vreference: "1-1", capital: 500, alerta: "Vendido en VTA-0200 (Vendida)", expediente: "existe", pagare: "existe" },
+      { id: 2, tipo: "JyP", vreference: "2-2", capital: 500, alerta: null, expediente: "no_existe", pagare: "existe" }];
+    if (fn === "cd_confirmar") return { partidas: 2, existen: 1 };
+    return null; } });
+  const mod = (await import("../modulos/control_doc/control_doc.js")).default;
+  assert.deepEqual(mod.roles, ["control_doc", "auxiliar"]);
+  const c = cont();
+  await mod.montar(c, ctx);
+  await esperar(5);
+  const tr = fila(c, "VTA-0300");
+  tr.querySelector("td").dispatchEvent(new window.Event("click", { bubbles: true }));
+  await esperar(10);
+  const det = c.querySelector("tr.cd-det");
+  assert.equal(det.previousElementSibling, tr, "detalle debajo de la venta");
+  assert.ok(det.textContent.includes("Vendido en VTA-0200"));
+  assert.equal(det.querySelectorAll("tr.cd-alerta").length, 1);
+  det.querySelector('input[type="date"]').value = "2099-12-05";
+  [...det.querySelectorAll("button")].find((b) => b.textContent.startsWith("Confirmar revisión")).click();
+  await esperar(10);
+  assert.ok(llam.some(([f, a]) => f === "cd_confirmar" && a.p_folio === "VTA-0300" && a.p_fecha_entrega === "2099-12-05"));
+  c.remove();
+});
+
+test("Control documental: lee su archivo de control por vReference / vGroupId", async () => {
+  const { extraerControl } = await import("../modulos/control_doc/control_doc.js");
+  assert.deepEqual(extraerControl([["vReference", "vGroupId", "Folio"], ["1-1", "", "VTA-1"], ["", "G9", "VTA-2"], ["", "", ""]]),
+    [{ vreference: "1-1", vgroupid: "", referencia: "VTA-1" }, { vreference: "", vgroupid: "G9", referencia: "VTA-2" }]);
+  assert.deepEqual(extraerControl([["Nombre"], ["x"]]), []);
+});

@@ -13,6 +13,13 @@ const ESTATUS = [
   ["RECHAZADA", "✖ Rechazadas"], ["LIBERADA", "↩ Liberadas"],
 ];
 const VIGENTES = ["EN REVISIÓN", "APROBADA", "EN VENTA", "APARTADA", "EN CONFLICTO"];
+/** Tiempo que le queda al apartado de una propuesta EN REVISIÓN (se libera solo al vencer). */
+export function venceEn(vence, ahora = Date.now()) {
+  const ms = new Date(vence) - ahora;
+  if (!(ms > 0)) return "Vencida: se libera en minutos";
+  const h = Math.floor(ms / 36e5);
+  return h >= 24 ? `Vence en ${Math.floor(h / 24)} d ${h % 24} h` : h >= 1 ? `Vence en ${h} h` : `Vence en ${Math.max(1, Math.round(ms / 6e4))} min`;
+}
 const CON_BASE_FINAL = ["APROBADA", "EN VENTA", "APARTADA"];
 const ICONO_EVENTO = {
   "Creada": "🆕", "Aprobada": "✅", "Rechazada": "✖", "Sub base generada": "📦", "Liberada": "↩",
@@ -58,7 +65,9 @@ export default {
       { clave: "tipo_venta", titulo: "Tipo" },
       { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
       { clave: "valor_venta", titulo: "Venta", num: true, formato: (v) => dinero(v) },
-      { clave: "estatus", titulo: "Estatus", formato: (v) => pastillaEstatus(v) },
+      { clave: "estatus", titulo: "Estatus", formato: (v, p) => (v === "EN REVISIÓN" && p.vence
+        ? h("span", {}, pastillaEstatus(v), h("div", { class: `bit-vence ${new Date(p.vence) - Date.now() < 864e5 ? "pronto" : ""}`, title: `Vence ${fecha(p.vence)}` }, venceEn(p.vence)))
+        : pastillaEstatus(v)) },
       { clave: "ultimo", titulo: "Último movimiento", formato: (_, p) => h("span", { class: "bit-col-extra" }, ultimoMovimiento(p)) },
       { clave: "comentario", titulo: "Comentario", formato: (v, p) => h("span", { class: "bit-col-extra" }, v || p.conflicto || p.motivo || "") },
     ], { idFila: (p) => p.id_propuesta,

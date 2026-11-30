@@ -1,0 +1,24 @@
+/* Control documental */
+.cd { display: flex; flex-direction: column; gap: 14px; }
+.cd .tabla tbody tr { cursor: pointer; }
+.cd-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; background: var(--neutro-bg); white-space: nowrap; }
+.cd-pill.pend { background: var(--rojo-suave); color: var(--rojo); }
+.cd-pill.proc { background: var(--aviso-bg); color: var(--tinta); }
+.cd-pill.ok { background: var(--ok-bg); color: var(--bien); }
+.cd-pill.gris { color: var(--tinta-3); }
+.cd-venc { color: var(--rojo); font-weight: 600; }
+.cd-pronto { color: var(--alerta); font-weight: 600; }
+.cd-ok { color: var(--bien); font-weight: 600; }
+tr.cd-det > td { background: var(--panel-2); padding: 14px; cursor: default; }
+.cd-ficha { display: flex; flex-direction: column; gap: 10px; }
+.cd-aviso { padding: 9px 14px; border-left: 4px solid var(--alerta); background: var(--aviso-bg); border-radius: var(--r); }
+.cd-masivo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cd-partidas { max-height: 460px; }
+.cd-partidas tbody tr { cursor: default; }
+.cd-partidas tr.cd-alerta td { background: var(--rojo-suave); }
+.cd-sel { min-width: 110px; padding: 3px 6px; }
+.cd-sel.v-existe, .cd-val.v-existe { color: var(--bien); font-weight: 600; }
+.cd-sel.v-no_existe, .cd-val.v-no_existe { color: var(--rojo); font-weight: 600; }
+.cd-com { min-width: 160px; padding: 3px 6px; }
+.cd-confirmar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.cd-confirmar .ancho { flex: 1 1 260px; }

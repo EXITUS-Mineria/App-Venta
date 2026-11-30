@@ -95,7 +95,7 @@ on conflict (clave) do nothing;
 
 -- ---------- ayudas ----------
 create or replace function public._broker_docs_requeridos() returns text[]
-language sql immutable as $$ select array['ine', 'comprobante_fiscal', 'comprobante_domicilio', 'alta_comprador', 'nda'] $$;
+language sql immutable set search_path = public as $$ select array['ine', 'comprobante_fiscal', 'comprobante_domicilio', 'alta_comprador', 'nda'] $$;
 
 create or replace function public._mi_broker() returns bigint
 language plpgsql stable security definer set search_path = public as $$

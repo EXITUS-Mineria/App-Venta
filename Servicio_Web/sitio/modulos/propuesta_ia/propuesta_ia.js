@@ -3,6 +3,7 @@
 // Sólo Estado, Municipio y Monto: arma la propuesta al instante con el optimizador
 // (mismo algoritmo que "Sugerir" de Armar propuesta) y la aparta con un clic.
 // ============================================================
+import { avisoVigencia, textoAlApartar, TEXTO_VIGENCIA } from "../venta/vigencia.js";
 import { sugerir, mapearJyP, mapearGrupo, rangoObjetivo } from "../venta/cartera.js";
 
 const ESTRATEGIAS = ["Mayor mora primero", "Mayor capital primero", "Menor mora primero", "Menor capital primero"];
@@ -68,6 +69,7 @@ export default {
         h("span", { class: "etiqueta" }, "Comprador"), inComprador,
         h("div", { style: { marginTop: "12px" } }, btnGenerar)),
       h("div", { class: "ia-der" },
+        avisoVigencia(h),
         h("div", { class: "kpis" }, kCap.el, kVenta.el, kPart.el, kMora.el),
         h("div", { class: "tarjeta" },
           h("div", { class: "fila", style: { marginBottom: "8px", flexWrap: "wrap" } },
@@ -205,14 +207,15 @@ export default {
       const grupos = est.elegidos.filter((f) => f.tipo === "Grupal").map((f) => f.id);
       if (!(await confirmar("Apartar propuesta",
         `${lugar()}\nComprador: ${comprador}\nCapital: ${dinero(cap)}\nValor de venta: ${dinero(cap * cent)}\n` +
-        `Partidas: ${refs.length} JyP + ${grupos.length} grupos\n\nSe apartará y se enviará a revisión del validador.`, "Apartar y enviar"))) return;
+        `Partidas: ${refs.length} JyP + ${grupos.length} grupos\n\nSe apartará y se enviará a revisión del validador.\n\n${TEXTO_VIGENCIA}`, "Apartar y enviar"))) return;
       btnApartar.disabled = true;
       try {
         const r = await ctx.rpc("apartar", { p_tipo_venta: est.tipo, p_capital_objetivo: monto, p_centavos: cent,
           p_refs: refs, p_grupos: grupos, p_comprador: comprador });
+        const vig = await textoAlApartar(ctx, r.id_propuesta);
         await avisar(`Propuesta ${r.id_propuesta}`,
           `Se apartó y quedó EN REVISIÓN.\nComprador: ${r.comprador}\nCapital: ${dinero(r.capital)}\nValor de venta: ${dinero(r.valor_venta)}\n\n` +
-          "Se avisó a los validadores. Puedes seguirla en la Bitácora.");
+          vig + "\n\nSe avisó a los validadores. Puedes seguirla en la Bitácora.");
         limpiar();
       } catch (e) {
         toast("No se apartó nada (alguien pudo tomar parte de la cartera). Genera de nuevo.\n" + e.message, "mal", 9000);
