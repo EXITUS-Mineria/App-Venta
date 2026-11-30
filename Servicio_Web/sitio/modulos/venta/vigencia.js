@@ -6,12 +6,12 @@
 export const VIGENCIA_DIAS = 3;
 
 export const TEXTO_VIGENCIA = `La propuesta tiene una vigencia de ${VIGENCIA_DIAS} días naturales para aprobarse. ` +
-  "Si no se aprueba en ese plazo, sus créditos se quitan de los apartados y vuelven a estar disponibles para vender.";
+  "Si no se concreta en ese plazo, sus créditos se quitan de los apartados y vuelven a estar disponibles para vender.";
 
 /** Aviso fijo para las pantallas donde se arman propuestas. */
 export function avisoVigencia(h) {
   return h("div", { class: "aviso-vigencia", role: "note" }, h("b", {}, `Vigencia: ${VIGENCIA_DIAS} días naturales. `),
-    "Si la propuesta no se aprueba en ese plazo, los créditos se liberan solos y vuelven a estar disponibles para vender.");
+    "Si la propuesta no se concreta en ese plazo, los créditos se liberan solos y vuelven a estar disponibles para vender.");
 }
 
 /** Fecha y hora en que vence un apartado (lee `propuestas.vence`; si no se puede, la calcula). */
