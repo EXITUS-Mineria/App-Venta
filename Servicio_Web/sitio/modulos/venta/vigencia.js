@@ -25,5 +25,5 @@ export async function venceDe(ctx, idPropuesta) {
 /** Párrafo para el aviso que sale al apartar. */
 export async function textoAlApartar(ctx, idPropuesta) {
   return `Vigencia: ${VIGENCIA_DIAS} días naturales, hasta el ${await venceDe(ctx, idPropuesta)}. ` +
-    "Si no se aprueba antes, se quitará de los apartados y sus créditos volverán a estar disponibles para vender.";
+    "Si no se concreta antes, se quitará de los apartados y sus créditos volverán a estar disponibles para vender.";
 }
