@@ -39,7 +39,7 @@ begin
     if new.estatus = 'EN REVISIÓN' and new.vence is not null and new.user_id is not null then
         insert into public.notificaciones (user_id, titulo, mensaje, enlace)
         values (new.user_id, 'Apartado vigente: ' || new.id_propuesta,
-                format('Tus créditos quedan apartados hasta el %s (%s días). Si la propuesta no se aprueba antes, se liberan solos.',
+                format('Tus créditos quedan apartados hasta el %s (%s días). Si la propuesta no se concreta antes, se liberan solos.',
                        public._fmt_mx(new.vence), public._num_config('propuesta_vigencia_dias', 3)::int),
                 'bitacora');
     end if;
@@ -76,7 +76,7 @@ begin
         if p.user_id is not null then
             insert into public.notificaciones (user_id, titulo, mensaje, enlace)
             values (p.user_id, 'Vence pronto: ' || p.id_propuesta,
-                    format('Si no se aprueba antes del %s, sus créditos se liberan.', public._fmt_mx(p.vence)), 'bitacora');
+                    format('Si no se concreta antes del %s, sus créditos se liberan.', public._fmt_mx(p.vence)), 'bitacora');
         end if;
         perform public._notificar(array['validador'], null, 'Por vencer: ' || p.id_propuesta,
             format('%s · %s · vence el %s. Revísala para que no se liberen sus créditos.', p.usuario, coalesce(p.comprador, ''), public._fmt_mx(p.vence)), 'revision');
