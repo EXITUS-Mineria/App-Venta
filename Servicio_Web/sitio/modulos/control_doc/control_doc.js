@@ -4,6 +4,7 @@
 //  Por venta: revisa la base final (alerta automática si el crédito/grupo ya está en otra venta o en su control),
 //  confirma que exista el expediente y el pagaré, pide los expedientes y da la fecha de entrega.
 //  La fecha se refleja en el Funnel (fecha límite de Control documental) y en «Mis compras» del comprador.
+//  «Subir bases»: suben Base JyP y Base Grupal (disponible para vender); se publica sola (51_bases_web.sql).
 //  «Mi control»: su lista de créditos / grupos ya vendidos (Excel o CSV) para el cruce.
 // SQL: supabase/modulos/50_control_documental.sql
 // ============================================================
@@ -32,9 +33,9 @@ export default {
     let pestana = "bandeja";
     const tabs = h("div", { class: "segmentado pestanas", role: "tablist" });
     const cuerpo = h("div");
-    const pintarTabs = () => tabs.replaceChildren(...[["bandeja", "Ventas por revisar"], ["control", "Mi control"]]
+    const pintarTabs = () => tabs.replaceChildren(...[["bandeja", "Ventas por revisar"], ["bases", "Subir bases"], ["control", "Mi control"]]
       .map(([k, t]) => h("button", { class: pestana === k ? "activo" : "", role: "tab", onclick: () => { pestana = k; pintarTabs(); mostrar(); } }, t)));
-    const mostrar = () => (pestana === "bandeja" ? bandeja(ctx, cuerpo, puede) : miControl(ctx, cuerpo, puede));
+    const mostrar = () => (pestana === "bandeja" ? bandeja(ctx, cuerpo, puede) : pestana === "bases" ? subirBases(ctx, cuerpo, puede) : miControl(ctx, cuerpo, puede));
     cont.append(h("div", { class: "cd" }, tabs, cuerpo));
     pintarTabs();
     await mostrar();
@@ -236,6 +237,95 @@ async function miControl(ctx, cuerpo, puede) {
     catch (e) { toast(e.message, "mal"); }
   }
   await pintar();
+}
+
+// ---------------- Subir bases (Base JyP / Base Grupal) ----------------
+const PARTE_BASE = 2000;
+const EST_BASE = { subiendo: "Subiendo", en_cola: "En cola para publicar", publicando: "Publicando", publicada: "Publicada", error: "Error", cancelada: "Cancelada" };
+
+/** Encabezado limpio: sin BOM, sin vacíos ni repetidos (máx. 63 caracteres, límite de Postgres). */
+export function limpiarEncabezado(enc) {
+  const vistos = new Map();
+  return enc.map((c, i) => {
+    let n = String(c ?? "").replace(/^(\uFEFF|ï»¿)/, "").trim().slice(0, 60) || `columna_${i + 1}`;
+    const k = n.toLowerCase();
+    if (vistos.has(k)) { vistos.set(k, vistos.get(k) + 1); n = `${n}_${vistos.get(k)}`; } else vistos.set(k, 1);
+    return n;
+  });
+}
+
+/** Revisa la base leída: columnas obligatorias y cuántos Disponible trae. */
+export function revisarBase(tabla, cartera) {
+  const columnas = limpiarEncabezado(tabla[0] || []);
+  const filas = tabla.slice(1).filter((r) => r.some((v) => String(v ?? "").trim() !== ""));
+  const req = ["vReference", "Estado", "Municipio", "nPendingK", "Estatus", ...(cartera === "Grupal" ? ["vGroupId"] : [])];
+  const faltan = req.filter((c) => !columnas.includes(c));
+  if (!["iDays", "Diasatraso_hoy", "dias hoy"].some((c) => columnas.includes(c))) faltan.push("iDays / Diasatraso_hoy");
+  const iE = columnas.indexOf("Estatus");
+  const disponibles = iE < 0 ? 0 : filas.filter((r) => String(r[iE] ?? "").trim().toUpperCase() === "DISPONIBLE").length;
+  return { columnas, filas, faltan, disponibles };
+}
+
+async function subirBases(ctx, cuerpo, puede) {
+  const { h, numero, fecha, toast, confirmar } = ctx.ui;
+  const hist = h("div");
+  let espera = null;
+  const tarjeta = (cartera) => {
+    const estado = h("div", { class: "nota" }, `Sube el archivo «Base ${cartera}» (CSV o Excel) con lo disponible para vender.`);
+    const barra = h("div", { class: "cd-barra", hidden: true }, h("span"));
+    const input = h("input", { type: "file", accept: ".csv,.xlsx,.xls", hidden: true, onchange: () => subir(input.files[0]) });
+    const btn = h("button", { class: "btn btn-marca", disabled: !puede, onclick: () => input.click() }, `Subir Base ${cartera}`);
+    async function subir(archivo) {
+      input.value = "";
+      if (!archivo) return;
+      btn.disabled = true;
+      try {
+        estado.textContent = `Leyendo ${archivo.name}…`;
+        const r = revisarBase(await leerTabla(archivo, leerCSV), cartera);
+        if (r.faltan.length) throw new Error(`Al archivo le faltan columnas: ${r.faltan.join(", ")}`);
+        if (!r.filas.length) throw new Error("El archivo no trae registros.");
+        if (!r.disponibles) throw new Error("Ningún crédito trae Estatus «Disponible»; no se sube.");
+        if (!(await confirmar(`Subir Base ${cartera}`, `${archivo.name}\n${numero(r.filas.length)} registros · ${numero(r.disponibles)} Disponible · ${r.columnas.length} columnas\n\n` +
+          "Reemplaza la base actual. Los apartados se conservan y se vuelven a aplicar exclusiones y vendidos.", "Subir y publicar"))) { estado.textContent = "No se subió nada."; return; }
+        const id = await ctx.rpc("bases_iniciar", { p_cartera: cartera, p_columnas: r.columnas, p_archivo: archivo.name, p_filas: r.filas.length });
+        barra.hidden = false;
+        for (let i = 0; i < r.filas.length; i += PARTE_BASE) {
+          const parte = r.filas.slice(i, i + PARTE_BASE).map((f) => r.columnas.map((_, j) => (f[j] == null ? "" : f[j] instanceof Date ? f[j].toISOString().slice(0, 10) : String(f[j]).trim())));
+          await ctx.rpc("bases_subir", { p_id: id, p_filas: parte });
+          const avance = Math.min(i + PARTE_BASE, r.filas.length);
+          barra.firstChild.style.width = `${Math.round((avance / r.filas.length) * 100)}%`;
+          estado.textContent = `Subiendo… ${numero(avance)} de ${numero(r.filas.length)}`;
+        }
+        const t = await ctx.rpc("bases_terminar", { p_id: id });
+        estado.textContent = `Listo: ${numero(t.filas)} registros (${numero(t.disponibles)} Disponible). Se publica en 1 a 2 minutos; te llega la notificación.`;
+        toast(`Base ${cartera} subida; en cola para publicar.`, "bien", 7000);
+        pintarHist();
+      } catch (e) {
+        estado.textContent = e.message; toast(e.message, "mal", 9000);
+      } finally { btn.disabled = !puede; }
+    }
+    return h("div", { class: "tarjeta cd-base" }, h("h3", {}, `Base ${cartera}`), estado, barra, btn, input);
+  };
+  async function pintarHist() {
+    clearTimeout(espera);
+    let filas = [];
+    try { filas = (await ctx.rpc("bases_estado")) || []; } catch (e) { hist.replaceChildren(h("div", { class: "nota" }, e.message)); return; }
+    hist.replaceChildren(h("div", { class: "tarjeta" }, h("h3", {}, "Últimas cargas"),
+      filas.length ? h("div", { class: "tabla-caja" }, h("table", { class: "tabla" },
+        h("thead", {}, h("tr", {}, ...["Cartera", "Archivo", "Registros", "Disponible", "Estatus", "Subió", "Fecha", "Publicada"].map((x) => h("th", {}, x)))),
+        h("tbody", {}, ...filas.map((b) => h("tr", {}, h("td", {}, b.cartera), h("td", {}, b.archivo || ""),
+          h("td", { class: "num" }, `${numero(b.filas_subidas)} / ${numero(b.filas_esperadas)}`), h("td", { class: "num" }, b.disponibles == null ? "—" : numero(b.disponibles)),
+          h("td", {}, h("span", { class: `cd-pill ${b.estatus === "publicada" ? "ok" : b.estatus === "error" ? "pend" : "proc"}`, title: b.error || "" }, EST_BASE[b.estatus] || b.estatus),
+            b.error ? h("div", { class: "nota" }, b.error) : null),
+          h("td", {}, b.creado_por || ""), h("td", {}, fecha(b.creado)), h("td", {}, b.publicado ? fecha(b.publicado) : "—"))))))
+        : h("div", { class: "nota" }, "Aún no hay cargas desde el sitio.")));
+    if (filas.some((b) => ["en_cola", "publicando"].includes(b.estatus)) && cuerpo.isConnected) espera = setTimeout(pintarHist, 15000);
+  }
+  cuerpo.replaceChildren(
+    h("div", { class: "nota" }, "Sube aquí las bases de lo disponible para vender. Reemplazan la cartera de Venta, Propuesta IA, tienda y brokers; ",
+      "los apartados se conservan y se quitan solos los créditos en lista negra, con pago o ya vendidos."),
+    h("div", { class: "cd-bases" }, tarjeta("JyP"), tarjeta("Grupal")), hist);
+  await pintarHist();
 }
 
 /** De una tabla (arreglo de arreglos con encabezado) saca vReference / vGroupId / referencia. */

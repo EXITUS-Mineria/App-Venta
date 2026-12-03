@@ -1,6 +1,6 @@
 // ============================================================
 // MÓDULO: Bases cargadas y exclusiones (sólo administradores)
-//  🗂️ Bases: las sube cargar_supabase.py (fuera del sitio).
+//  🗂️ Bases: las sube Control documental en su módulo (› Subir bases); también cargar_supabase.py.
 //  🚫 Exclusiones: gestiones SIGE (promesas de pago), pagos y lista negra. Los créditos excluidos
 //     dejan de estar disponibles; se vuelven a aplicar solos cada vez que se carga la base.
 // ============================================================
@@ -41,7 +41,7 @@ export default {
     cont.append(h("div", { class: "tarjeta" },
       h("h3", {}, "🗂️ Bases cargadas"),
       h("p", { class: "nota", style: { fontSize: ".85rem" } },
-        "Para actualizar la cartera del mes corre cargar_supabase.py con Base JyP.csv y Base Grupal.csv. ",
+        "Las bases las sube Control documental en su módulo (Control documental › Subir bases). ",
         "Los apartados vigentes se conservan y las exclusiones de abajo se vuelven a aplicar solas."),
       t.el), excl);
 

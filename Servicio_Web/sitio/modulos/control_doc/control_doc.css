@@ -22,3 +22,7 @@ tr.cd-det > td { background: var(--panel-2); padding: 14px; cursor: default; }
 .cd-com { min-width: 160px; padding: 3px 6px; }
 .cd-confirmar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .cd-confirmar .ancho { flex: 1 1 260px; }
+.cd-bases { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.cd-base { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.cd-barra { width: 100%; height: 8px; background: var(--neutro-bg); border-radius: 999px; overflow: hidden; }
+.cd-barra span { display: block; height: 100%; width: 0; background: var(--rojo); transition: width .2s; }

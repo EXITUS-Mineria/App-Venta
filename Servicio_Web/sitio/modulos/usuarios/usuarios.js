@@ -1,6 +1,7 @@
 // ============================================================
 // MÓDULO: Usuarios (usuarios maestros: Validador y Administrador)
 // Alta de usuarios y edición completa: correo, nombre, rol, activo y contraseña.
+// Equipos: por usuario, equipos (navegador/sistema) desde donde ha entrado, IP y bitácora de accesos.
 // ============================================================
 import { claveAleatoria } from "../../nucleo/ui.js";
 
@@ -39,6 +40,8 @@ export default {
     const buscar = h("input", { class: "campo", placeholder: "🔍 Buscar correo o nombre…", style: { maxWidth: "260px" },
       oninput: () => pintar() });
     let usuarios = [];
+    let resumen = new Map();   // user_id → { equipos, ultimo_acceso, ultima_ip }
+    const abiertos = new Set(); // usuarios con el detalle de equipos desplegado
 
     cont.append(
       h("div", { class: "tarjeta", style: { marginBottom: "12px" } },
@@ -62,7 +65,7 @@ export default {
           h("h3", { style: { margin: 0, flex: "0 0 auto" } }, "👥 Usuarios"), buscar,
           h("span", { class: "nota", style: { flex: "1 1 auto" } }, "Edita en la fila y da clic en Guardar (se activa al cambiar algo).")),
         h("div", { class: "tabla-caja" }, h("table", { class: "tabla" },
-          h("thead", {}, h("tr", {}, ...["Correo", "Nombre", "Rol", "Activo", "Alta", ""].map((t) => h("th", {}, t)))),
+          h("thead", {}, h("tr", {}, ...["Correo", "Nombre", "Rol", "Activo", "Alta", "Último acceso", ""].map((t) => h("th", {}, t)))),
           cuerpo))));
 
     async function alta() {
@@ -82,13 +85,15 @@ export default {
 
     async function cargar() {
       try { usuarios = await ctx.rpc("admin_usuarios"); } catch (e) { toast(e.message, "mal"); return; }
+      try { resumen = new Map((await ctx.rpc("accesos_resumen")).map((r) => [r.user_id, r])); }
+      catch { resumen = new Map(); } // sin la migración 52 la tabla sigue funcionando
       pintar();
     }
 
     function pintar() {
       const q = buscar.value.trim().toLowerCase();
       const lista = usuarios.filter((u) => !q || `${u.email} ${u.nombre || ""}`.toLowerCase().includes(q));
-      cuerpo.replaceChildren(...lista.map((u) => {
+      cuerpo.replaceChildren(...lista.flatMap((u) => {
         const correo = h("input", { class: "campo", type: "email", value: u.email });
         const nombre = h("input", { class: "campo", value: u.nombre || "" });
         const rol = selectRol(u.rol);
@@ -122,11 +127,44 @@ export default {
           try { await ctx.rpc("admin_cambiar_clave", { p_user: u.user_id, p_clave: nueva }); toast("Contraseña cambiada.", "bien"); }
           catch (e) { toast(e.message, "mal"); }
         } }, "🔑 Contraseña");
+        const r = resumen.get(u.user_id);
+        const detalle = h("tr", { class: "detalle-equipos", hidden: !abiertos.has(u.user_id) },
+          h("td", { colspan: 7 }, h("div", { class: "nota" }, "Cargando equipos…")));
+        const btnEquipos = h("button", { class: "btn btn-secundario btn-chico", title: "Equipos e IP desde donde ha entrado",
+          onclick: () => {
+            const abrir = detalle.hidden;
+            detalle.hidden = !abrir;
+            if (abrir) { abiertos.add(u.user_id); pintarEquipos(u, detalle.firstChild); } else abiertos.delete(u.user_id);
+          } }, `Equipos${r ? ` (${r.equipos})` : ""}`);
+        if (!detalle.hidden) pintarEquipos(u, detalle.firstChild);
         tr.append(h("td", {}, correo), h("td", {}, nombre, u.comprador ? h("div", { class: "nota" }, `🏢 ${u.comprador}`) : null), h("td", {}, rol),
           h("td", { class: "chk" }, activo), h("td", {}, fecha(u.creado)),
-          h("td", {}, h("span", { class: "fila", style: { gap: "4px" } }, guardar, clave)));
-        return tr;
+          h("td", {}, r ? [h("div", {}, fecha(r.ultimo_acceso)), h("div", { class: "nota" }, r.ultima_ip || "")] : h("span", { class: "nota" }, "Sin registro")),
+          h("td", {}, h("span", { class: "fila", style: { gap: "4px" } }, guardar, clave, btnEquipos)));
+        return [tr, detalle];
       }));
+    }
+
+    const EVENTO = { login: "Entró con contraseña", apertura: "Abrió el sistema", salida: "Salió", inactividad: "Cierre por inactividad (1 h)" };
+    async function pintarEquipos(u, celda) {
+      let d;
+      try { d = await ctx.rpc("accesos_usuario", { p_user: u.user_id, p_limite: 30 }); }
+      catch (e) { celda.replaceChildren(h("div", { class: "nota" }, e.message)); return; }
+      const tabla = (cols, filas) => h("table", { class: "tabla" },
+        h("thead", {}, h("tr", {}, ...cols.map((c) => h("th", {}, c)))),
+        h("tbody", {}, ...filas.map((f) => h("tr", {}, ...f.map((x) => h("td", {}, x ?? ""))))));
+      celda.replaceChildren(
+        h("b", {}, `Equipos de ${u.nombre || u.email}`),
+        d.equipos.length
+          ? tabla(["Equipo", "Primera vez", "Última vez", "Última IP", "País", "Zona horaria", "Accesos"],
+            d.equipos.map((e) => [e.descripcion || e.equipo_id, fecha(e.primera_vez), fecha(e.ultima_vez), e.ultima_ip, e.pais, e.zona, e.accesos]))
+          : h("p", { class: "nota" }, "Todavía no hay accesos registrados."),
+        d.accesos.length ? h("b", { style: { display: "block", marginTop: "8px" } }, "Últimos accesos") : null,
+        d.accesos.length
+          ? tabla(["Fecha", "Evento", "IP", "País", "Equipo"],
+            d.accesos.map((a) => [fecha(a.creado), EVENTO[a.evento] || a.evento, a.ip, a.pais,
+              d.equipos.find((e) => e.equipo_id === a.equipo_id)?.descripcion || ""]))
+          : null);
     }
 
     await cargar();

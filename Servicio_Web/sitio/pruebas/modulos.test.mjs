@@ -1044,3 +1044,25 @@ test("Control documental: lee su archivo de control por vReference / vGroupId", 
     [{ vreference: "1-1", vgroupid: "", referencia: "VTA-1" }, { vreference: "", vgroupid: "G9", referencia: "VTA-2" }]);
   assert.deepEqual(extraerControl([["Nombre"], ["x"]]), []);
 });
+
+test("Control documental: revisa la base antes de subirla (columnas obligatorias y Disponible)", async () => {
+  const { revisarBase, limpiarEncabezado } = await import("../modulos/control_doc/control_doc.js");
+  assert.deepEqual(limpiarEncabezado(["﻿vReference", "", "Estado", "estado"]), ["vReference", "columna_2", "Estado", "estado_2"]);
+  const ok = revisarBase([["vReference", "Estado", "Municipio", "nPendingK", "Estatus", "iDays"], ["1-1", "JALISCO", "ZAPOPAN", "100", "Disponible", "40"],
+    ["2-2", "JALISCO", "ZAPOPAN", "50", "Propuesta/Venta", "10"], ["", "", "", "", "", ""]], "JyP");
+  assert.deepEqual(ok.faltan, []); assert.equal(ok.filas.length, 2); assert.equal(ok.disponibles, 1);
+  const mal = revisarBase([["vReference", "Estado", "Municipio", "nPendingK", "Estatus"], ["1", "a", "b", "1", "Disponible"]], "Grupal");
+  assert.deepEqual(mal.faltan, ["vGroupId", "iDays / Diasatraso_hoy"]);
+});
+
+test("Control documental: la pestaña Subir bases muestra las cargas", async () => {
+  const ctx = await ctxMontaje({ perfil: { rol: "control_doc" }, rpc: (fn) => (fn === "cd_bandeja" ? [] : fn === "bases_estado"
+    ? [{ id: 1, cartera: "Grupal", archivo: "Base Grupal.csv", filas_esperadas: 10, filas_subidas: 10, disponibles: 9, estatus: "en_cola", creado: "2026-11-29T19:00:00Z" }] : null) });
+  const c = cont();
+  await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
+  [...c.querySelectorAll('[role="tab"]')].find((b) => b.textContent === "Subir bases").click();
+  await esperar(10);
+  assert.equal(c.querySelectorAll(".cd-base").length, 2);
+  assert.ok(c.textContent.includes("En cola para publicar") && c.textContent.includes("Base Grupal.csv"));
+  c.remove();
+});
