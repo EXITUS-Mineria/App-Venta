@@ -7,6 +7,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
 import { CONFIG } from "../config.js";
 import * as ui from "./ui.js";
+import * as sesion from "./sesion.js";
 
 const { h } = ui;
 const app = document.getElementById("app");
@@ -107,7 +108,7 @@ function pantallaLogin(mensaje = "") {
       const { error: err } = await sb.auth.signInWithPassword({ email: correo.value.trim(), password: clave.value });
       boton.disabled = false;
       if (err) error.textContent = traducir(err.message);
-      else iniciar();
+      else { sesion.marcarActividad(); iniciar("login"); }
     },
   },
   h("label", { class: "etiqueta", for: "login-correo" }, "Correo"), correo,
@@ -166,7 +167,9 @@ async function cargarModulos(perfil) {
 
 let moduloActual = null;
 let avisosActual = null;    // campana montada de la sesión vigente
-let cerrarCampana = null;   // cierra la lista de avisos al dar clic fuera (se reemplaza en cada sesión)
+let cerrarCampana = null;
+let pararInactividad = null; // vigilancia de inactividad de la sesión vigente
+let motivoSalida = "";       // mensaje para la pantalla de login tras un cierre automático   // cierra la lista de avisos al dar clic fuera (se reemplaza en cada sesión)
 
 export const ROLES = { vendedor: "Vendedor", validador: "Validador (maestro)", auxiliar: "Auxiliar de venta", control_doc: "Control documental", admin: "Administrador", comprador: "Comprador", broker: "Broker" };
 // Usuarios maestros: ven todos los módulos y pueden todo (incluye dar de alta usuarios)
@@ -227,14 +230,30 @@ function campana() {
 
 /** Cierra la campana de la sesión anterior (timer + listener) al salir del sistema. */
 function cerrarSesion() {
+  pararInactividad?.();
+  pararInactividad = null;
   avisosActual?.desmontar();
   avisosActual = null;
   window.onhashchange = null;
 }
 
-async function iniciar() {
+/** Sale del sistema registrando el motivo (botón Salir o inactividad). */
+async function salir(evento = "salida", mensaje = "") {
+  cerrarSesion();
+  await sesion.registrarAcceso(rpc, evento);
+  motivoSalida = mensaje;
+  await sb.auth.signOut();
+  location.hash = "";
+  pantallaLogin(mensaje);
+}
+
+const MSG_INACTIVIDAD = "Tu sesión se cerró después de 1 hora sin actividad. Vuelve a entrar.";
+
+async function iniciar(evento = "apertura") {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return pantallaLogin();
+  // Sesión guardada de un equipo que quedó inactivo más de una hora: no se reanuda.
+  if (evento === "apertura" && sesion.vencida(sesion.ultimaActividad())) return salir("inactividad", MSG_INACTIVIDAD);
 
   let perfil;
   try {
@@ -254,6 +273,8 @@ async function iniciar() {
   const migaModulo = h("b");
 
   cerrarSesion();
+  sesion.registrarAcceso(rpc, evento);
+  pararInactividad = sesion.vigilarInactividad(() => salir("inactividad", MSG_INACTIVIDAD));
   const avisos = campana();
   avisosActual = avisos;
   const ctx = {
@@ -311,7 +332,7 @@ async function iniciar() {
           h("div", { class: "usuario" }, h("div", { class: "avatar", "aria-hidden": "true" }, iniciales(nombre)),
             h("div", { class: "usuario-txt" }, h("b", {}, nombre), h("span", {}, ROLES[perfil.rol] || perfil.rol))),
           h("button", { class: "btn-barra", title: "Salir", "aria-label": "Salir",
-            onclick: async () => { cerrarSesion(); await sb.auth.signOut(); location.hash = ""; pantallaLogin(); } }, icono("salir"), h("span", {}, "Salir")))),
+            onclick: () => salir("salida") }, icono("salir"), h("span", {}, "Salir")))),
       veloMenu,
       contenido)));
 
@@ -321,7 +342,8 @@ async function iniciar() {
 
 sb.auth.onAuthStateChange((evento) => {
   if (evento === "PASSWORD_RECOVERY") { cerrarSesion(); pantallaNuevaClave(); }
-  if (evento === "SIGNED_OUT") { cerrarSesion(); pantallaLogin(); }
+  // Otra pestaña cerró la sesión (o expiró): se muestra el login con el motivo si lo hay.
+  if (evento === "SIGNED_OUT") { cerrarSesion(); pantallaLogin(motivoSalida || (sesion.vencida(sesion.ultimaActividad()) ? MSG_INACTIVIDAD : "")); motivoSalida = ""; }
 });
 
 iniciar();
