@@ -1,6 +1,22 @@
-.ia { display: grid; grid-template-columns: minmax(280px, 340px) 1fr; gap: 12px; align-items: start; }
-.ia-panel { }
+.ia { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 12px; align-items: start; }
 .ia-der { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ia-monto { font-size: 1.25rem; font-weight: 700; }
+.ia-texto { min-height: 96px; resize: vertical; font-size: 1rem; line-height: 1.45; padding: 10px 12px; }
+.ia-ejemplos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.ia-ejemplo { border: 1px dashed var(--borde); background: var(--fondo); color: var(--texto-2); border-radius: 999px;
+  padding: 3px 10px; font-size: .82rem; cursor: pointer; text-align: left; }
+.ia-ejemplo:hover { border-color: var(--acento); color: var(--acento); }
+.ia-entendi { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--borde); }
+.ia-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.ia-chip { background: var(--acento-suave); color: var(--tinta); border: 1px solid var(--rojo-borde); border-radius: 999px; padding: 3px 10px; font-size: .88rem; }
+.ia-notas { display: flex; flex-direction: column; gap: 4px; }
+.ia-nota { font-size: .86rem; color: var(--texto-2); }
+.ia-nota.bien { color: #1F6B3A; }
+.ia-nota.duda { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ia-opcion { border: 1px solid var(--borde); background: var(--panel); border-radius: 999px; padding: 2px 9px; font-size: .84rem; cursor: pointer; }
+.ia-opcion:hover { border-color: var(--acento); color: var(--acento); }
+.ia-montos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ia-monto { font-size: 1.15rem; font-weight: 700; }
+.ia-capital { margin-top: 6px; font-size: .92rem; color: var(--texto-2); }
+.ia-capital.ok { color: var(--tinta); font-weight: 600; }
 .ia-generar { width: 100%; padding: 10px; font-size: 1.05rem; }
-@media (max-width: 900px) { .ia { grid-template-columns: 1fr; } .ia-panel { position: static; } }
+@media (max-width: 900px) { .ia { grid-template-columns: 1fr; } }

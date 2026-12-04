@@ -1066,3 +1066,28 @@ test("Control documental: la pestaña Subir bases muestra las cargas", async () 
   assert.ok(c.textContent.includes("En cola para publicar") && c.textContent.includes("Base Grupal.csv"));
   c.remove();
 });
+
+test("Propuesta IA: arma la propuesta desde el texto y corrige la escritura de los lugares", async () => {
+  const llam = [];
+  const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]);
+    if (fn === "catalogo_geo") return [{ estado: "JALISCO", municipio: "GUADALAJARA", registros: 5 }, { estado: "JALISCO", municipio: "ZAPOPAN", registros: 5 }];
+    if (fn === "buscar_grupos") return [
+      { vgroupid: "G1", estados: "JALISCO", municipios: "GUADALAJARA", integrantes: 5, dias_promedio: 200, capital: 30000, disponible: true },
+      { vgroupid: "G2", estados: "JALISCO", municipios: "GUADALAJARA", integrantes: 5, dias_promedio: 150, capital: 27692, disponible: true },
+      { vgroupid: "G3", estados: "JALISCO", municipios: "ZAPOPAN", integrantes: 5, dias_promedio: 100, capital: 50000, disponible: true }];
+    return []; } });
+  const c = cont();
+  await (await import("../modulos/propuesta_ia/propuesta_ia.js")).default.montar(c, ctx);
+  await esperar(5);
+  const caja = c.querySelector("textarea.ia-texto");
+  caja.value = "grupal de Jalisco, municipio Guadalajra, compra de 15 mil a 26 centavos para Juan Pérez";
+  [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Armar propuesta")).click();
+  await esperar(10);
+  assert.ok(caja.value.includes("Guadalajara"), "corrige la escritura");
+  const q = llam.find(([f]) => f === "buscar_grupos")[1];
+  assert.deepEqual(q.p_estados, ["JALISCO"]); assert.deepEqual(q.p_municipios, ["GUADALAJARA"]);
+  assert.ok(c.textContent.includes("Capital a armar"));
+  assert.equal(c.querySelectorAll("tbody tr").length, 2, "G1 + G2 = 57,692 (Zapopan no entra)");
+  assert.equal(c.querySelector("input[placeholder^='Nombre del comprador']").value, "Juan Pérez");
+  c.remove();
+});
