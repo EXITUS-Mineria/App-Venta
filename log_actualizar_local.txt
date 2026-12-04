@@ -1,16 +1,17 @@
-=== 03/12/2026 16:51:39.50 actualizar copia local (main) === 
---- respaldo-local-20261203 guarda el commit local anterior (solo bats/patch/log) 
- M ACTUALIZAR_LOCAL.bat
- D SUBIR_ACCESOS_SESION.bat
- D claude_accesos_sesion.patch
-?? log_actualizar_local.txt
+=== 04/12/2026 14:41:13.42 actualizar copia local (main) === 
+cambios-documentar-actualizacion
+?? ACTUALIZAR_LOCAL.bat
+No local changes to save
+From https://github.com/EXITUS-Mineria/App-Venta
+ - [deleted]         (none)     -> origin/cambios-documentar-actualizacion
+   95eb137..b3504ef  main       -> origin/main
 Switched to and reset branch 'main'
 branch 'main' set up to track 'origin/main'.
 Your branch is up to date with 'origin/main'.
 branch 'main' set up to track 'origin/main'.
-95eb137 Merge pull request #20 from EXITUS-Mineria/Cambios
-9cb0541 Accesos por equipo e IP y cierre de sesión tras 1 hora de inactividad
-e5aebd8 Control documental sube las bases de disponible (JyP y Grupal) desde el sitio
+b3504ef Merge pull request #22 from EXITUS-Mineria/Cambios
+f52eb3c Propuesta IA: se pide escribiendo y corrige estados y municipios
+5af870b Merge pull request #21 from EXITUS-Mineria/cambios-documentar-actualizacion
 ## main...origin/main
-?? log_actualizar_local.txt
+?? ACTUALIZAR_LOCAL.bat
 OK 
