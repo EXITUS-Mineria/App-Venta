@@ -1108,13 +1108,22 @@ test("Grupos: el desglose muestra activos con valor pagaré y los que no se vend
     { vgroupid: "G1", vreference: "1-1", nombre: "ANA", estatus: "Activo", vendible: true, capital: 100, valor_pagare: 150, dias: 90, disponible: true, integrantes_grupo: 3, sin_registro: 1 },
     { vgroupid: "G1", vreference: "1-2", nombre: "BETO", estatus: "Liquidado", vendible: false, capital: 0, valor_pagare: 120, dias: null, disponible: false, integrantes_grupo: 3, sin_registro: 1 }] : []) });
   const { verDesglose } = await import("../modulos/venta/grupos.js");
-  const p = verDesglose(ctx, "G1");
+  let marcado = false;
+  const p = verDesglose(ctx, "G1", { esta: () => marcado, poner: (on) => { marcado = on; }, bloqueado: false });
   await esperar(5);
   const v = document.querySelector(".velo");
   assert.ok(v.textContent.includes("1 de 3 activos"));
   assert.ok(v.textContent.includes("Liquidado · no se vende"));
-  assert.ok(v.textContent.includes("1 integrante más no viene en la base"));
-  assert.equal(v.querySelectorAll("tr.no-vender").length, 1);
+  assert.ok(v.textContent.includes("1 integrante no viene en la base"));
+  // liquidado + sin registro: en gris y sin poder seleccionarse
+  const grises = v.querySelectorAll("tr.no-vender");
+  assert.equal(grises.length, 2);
+  grises.forEach((tr) => assert.equal(tr.querySelector("input").disabled, true));
+  // activo: casilla habilitada que marca el grupo en la tabla
+  const activa = v.querySelector("tr.si-vender input");
+  assert.equal(activa.disabled, false);
+  activa.checked = true; activa.dispatchEvent(new window.Event("change"));
+  assert.equal(marcado, true);
   v.querySelector("footer button").click();
   await p;
 });
