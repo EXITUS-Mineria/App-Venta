@@ -162,7 +162,8 @@ async function cargarModulos(perfil) {
   return importados
     .map((mod, i) => (mod ? { ...mod, id: mod.id || lista[i].id } : null))
     // rolesExactos: el módulo sólo lo ven los roles listados (los maestros no lo ven por ser maestros)
-    .filter((mod) => mod && ((!mod.rolesExactos && MAESTROS.includes(perfil.rol)) || (mod.roles || ["vendedor", "admin"]).includes(perfil.rol)));
+    .filter((mod) => mod && ((!mod.rolesExactos && MAESTROS.includes(perfil.rol) && !(perfil.rol === "gerente" && SIN_GERENTE.includes(mod.id)))
+      || (mod.roles || ["vendedor", "admin"]).includes(perfil.rol)));
 }
 
 let moduloActual = null;
@@ -171,9 +172,11 @@ let cerrarCampana = null;
 let pararInactividad = null; // vigilancia de inactividad de la sesión vigente
 let motivoSalida = "";       // mensaje para la pantalla de login tras un cierre automático   // cierra la lista de avisos al dar clic fuera (se reemplaza en cada sesión)
 
-export const ROLES = { vendedor: "Vendedor", validador: "Validador (maestro)", auxiliar: "Auxiliar de venta", control_doc: "Control documental", admin: "Administrador", comprador: "Comprador", broker: "Broker" };
-// Usuarios maestros: ven todos los módulos y pueden todo (incluye dar de alta usuarios)
-const MAESTROS = ["admin", "validador"];
+export const ROLES = { vendedor: "Vendedor", validador: "Validador (maestro)", auxiliar: "Auxiliar de venta", control_doc: "Control documental", admin: "Administrador", gerente: "Gerente de venta", comprador: "Comprador", broker: "Broker" };
+// Usuarios maestros: ven todos los módulos y pueden todo (incluye dar de alta usuarios).
+// El Gerente de venta ve todo menos subir bases (Cargas), Usuarios, Sub bases y Brokers.
+const MAESTROS = ["admin", "validador", "gerente"];
+export const SIN_GERENTE = ["cargas", "usuarios", "subbases", "brokers"];
 
 // ---------- Campana de notificaciones ----------
 function campana() {

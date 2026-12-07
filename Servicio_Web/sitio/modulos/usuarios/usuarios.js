@@ -11,6 +11,7 @@ const ROLES = [
   ["auxiliar", "Auxiliar de venta"],
   ["control_doc", "Control documental"],
   ["admin", "Administrador"],
+  ["gerente", "Gerente de venta (todo menos bases, usuarios, sub bases y brokers)"],
   ["comprador", "Comprador (portal)"],   // se da de alta en el módulo Compradores
 ];
 

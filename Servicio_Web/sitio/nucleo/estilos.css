@@ -344,3 +344,11 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 /* Aviso de vigencia del apartado (Venta y Propuesta IA) */
 .aviso-vigencia { margin: 0 0 10px; padding: 9px 14px; border-left: 4px solid var(--alerta); background: var(--aviso-bg); border-radius: var(--r); font-size: .9rem; line-height: 1.4; }
 .aviso-vigencia b { color: var(--tinta); }
+
+/* Grupos completos / con liquidados (venta, propuesta IA, revisión) */
+.grupo-estado { border: 1px solid var(--borde); border-radius: 999px; padding: 1px 9px; font-size: .82rem; cursor: pointer; white-space: nowrap; background: var(--panel); }
+.grupo-estado.ok { color: #1F6B3A; border-color: #BFE3CC; background: #F1FAF4; }
+.grupo-estado.incompleto { color: #9A5B00; border-color: #F0D29A; background: #FFF8EA; font-weight: 600; }
+.grupo-detalle .tabla { margin: 6px 0; font-size: .86rem; }
+.grupo-detalle tr.no-vender td { color: var(--texto-2); text-decoration: line-through; }
+.grupo-detalle tfoot td { font-weight: 700; }
