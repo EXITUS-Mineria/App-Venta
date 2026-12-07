@@ -1,9 +1,9 @@
 // ============================================================
-// Vigencia del apartado: una propuesta EN REVISIÓN tiene 3 días naturales para aprobarse;
+// Vigencia del apartado: una propuesta EN REVISIÓN tiene 5 días naturales para aprobarse;
 // si no, sus créditos se quitan de los apartados y vuelven a estar disponibles (expirar_propuestas, pg_cron).
 // Se muestra en Venta y Propuesta IA (aviso fijo, confirmación y aviso al apartar).
 // ============================================================
-export const VIGENCIA_DIAS = 3;
+export const VIGENCIA_DIAS = 5;
 
 export const TEXTO_VIGENCIA = `La propuesta tiene una vigencia de ${VIGENCIA_DIAS} días naturales para aprobarse. ` +
   "Si no se concreta en ese plazo, sus créditos se quitan de los apartados y vuelven a estar disponibles para vender.";

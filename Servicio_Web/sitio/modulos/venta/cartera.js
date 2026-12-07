@@ -67,6 +67,10 @@ export const mapearGrupo = (r) => ({
   key: `G:${r.vgroupid}`, tipo: "Grupal", id: r.vgroupid, estado: r.estados, municipio: r.municipios,
   colonia: r.colonias, integrantes: Number(r.integrantes), mora: num(r.dias_promedio), capital: Number(r.capital),
   disponible: r.disponible, estatus: r.disponible ? "DISPONIBLE" : "BLOQUEADO",
+  // integrantes activos (los que se venden) contra el tamaño del grupo; liquidados/cerrados no se venden
+  integrantesGrupo: r.integrantes_grupo === undefined || r.integrantes_grupo === null ? Number(r.integrantes) : Number(r.integrantes_grupo),
+  noVendibles: Number(r.no_vendibles) || 0, completo: r.completo !== false,
+  valorPagare: r.valor_pagare === undefined || r.valor_pagare === null ? null : Number(r.valor_pagare),
 });
 
 /** Candidatos disponibles para el optimizador (sólo key, capital y mora). */

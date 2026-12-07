@@ -7,6 +7,7 @@
 // ============================================================
 import { avisoVigencia, textoAlApartar, TEXTO_VIGENCIA } from "../venta/vigencia.js";
 import { sugerir, mapearJyP, mapearGrupo, rangoObjetivo } from "../venta/cartera.js";
+import { celdaGrupo } from "../venta/grupos.js";
 import { prepararCatalogo, interpretar, normalizar, aplicarCorrecciones, capitalObjetivo, nombrePropio, CENTAVOS_DEFECTO } from "./interprete.js";
 
 const ESTRATEGIAS = ["Mayor mora primero", "Mayor capital primero", "Menor mora primero", "Menor capital primero"];
@@ -59,6 +60,7 @@ export default {
       { clave: "tipo", titulo: "Tipo" },
       { clave: "id", titulo: "Grupo / vReference" },
       { clave: "integrantes", titulo: "Créditos", num: true },
+      { clave: "completo", titulo: "Grupo", formato: (_, f) => celdaGrupo(ctx, f) },
       { clave: "estado", titulo: "Estado" },
       { clave: "municipio", titulo: "Municipio" },
       { clave: "mora", titulo: "Mora", num: true, formato: (v) => dias(v) },

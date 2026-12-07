@@ -17,12 +17,17 @@ export async function armarLayout(ctx, propuesta) {
     for (const c of f?.columnas || Object.keys(f?.datos || {})) if (!columnas.includes(c)) columnas.push(c);
   }
   if (!columnas.includes("TipoCartera")) columnas.push("TipoCartera");
+  // Grupal: el grupo va entero; los integrantes liquidados / cerrados salen con Vender = NO
+  const marcaGrupo = filas.some((f) => f.datos && "Vender" in f.datos);
+  if (marcaGrupo) for (const c of ["Vender", "MotivoNoVender"]) if (!columnas.includes(c)) columnas.push(c);
   const todas = [...columnas, ...META];
 
   const fechaLocal = new Date(propuesta.fecha).toLocaleString("sv-SE", { timeZone: "America/Mexico_City" });
   const salida = filas.map((f) => ({
     ...f.datos,
-    Estatus: "Propuesta/Venta",
+    Estatus: f.datos?.Vender === "NO" ? (f.datos.vEstatCred || f.datos.Estatus || "No activo") : "Propuesta/Venta",
+    Vender: f.datos?.Vender ?? (f.tipo_cartera === "Grupal" ? "SÍ" : ""),
+    MotivoNoVender: f.datos?.MotivoNoVender ?? "",
     TipoCartera: f.tipo_cartera,
     IdPropuesta: propuesta.id_propuesta,
     UsuarioWindows: propuesta.usuario,

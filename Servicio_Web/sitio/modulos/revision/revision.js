@@ -5,6 +5,7 @@
 // ============================================================
 import { descargarCuentasRevision } from "../venta/layout.js";
 import { botonPropuestaFinal } from "../venta/propuesta_final.js";
+import { celdaGrupo } from "../venta/grupos.js";
 
 export default {
   id: "revision",
@@ -58,6 +59,7 @@ export default {
       { clave: "tipo", titulo: "Cartera" },
       { clave: "clave", titulo: "Grupo / vReference" },
       { clave: "integrantes", titulo: "Créditos", num: true },
+      { clave: "completo", titulo: "Grupo", formato: (_, f) => (f.tipo === "Grupal" ? celdaGrupo(ctx, { ...f, id: f.clave }) : "") },
       { clave: "estados", titulo: "Estado" },
       { clave: "municipios", titulo: "Municipio" },
       { clave: "colonias", titulo: "Colonia" },
@@ -128,6 +130,22 @@ export default {
       try {
         for (const d of (await ctx.rpc("propuesta_ya_vendidas", { p_id: p.id_propuesta })) || []) yaVendidas.set(`${d.tipo}|${d.clave}`, d.ventas || []);
       } catch { /* sin aviso si falla */ }
+      // grupos completos o con integrantes liquidados / cerrados
+      const grupos = partidas.filter((f) => f.tipo === "Grupal").map((f) => f.clave);
+      if (grupos.length) {
+        try {
+          const info = new Map();
+          for (const d of (await ctx.rpc("grupos_detalle", { p_grupos: grupos })) || []) {
+            const g = info.get(d.vgroupid) || { noVend: 0, sin: Number(d.sin_registro) || 0, integ: Number(d.integrantes_grupo) || 0 };
+            if (!d.vendible) g.noVend++;
+            info.set(d.vgroupid, g);
+          }
+          for (const f of partidas) {
+            const g = f.tipo === "Grupal" && info.get(f.clave);
+            if (g) { f.noVendibles = g.noVend + g.sin; f.integrantesGrupo = g.integ || f.integrantes + f.noVendibles; }
+          }
+        } catch { /* sin desglose si falla */ }
+      }
       tDet.setFilas(partidas);
       if (yaVendidas.size) {
         avisoDup.replaceChildren(h("b", {}, `⚠ ${yaVendidas.size} partidas ya están vendidas en otra venta. `),

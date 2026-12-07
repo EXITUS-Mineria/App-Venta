@@ -41,11 +41,13 @@ export function metaDeVendedor(metas, nombre) {
   return { clave: null, meta: metas.complementario ?? 50000, principal: false };
 }
 
+import { descargarVendidos } from "./vendidos_excel.js";
+
 export default {
   id: "dashboard",
   titulo: "Dashboard",
   icono: "📊",
-  roles: ["vendedor", "validador", "auxiliar", "control_doc", "admin"],
+  roles: ["vendedor", "validador", "auxiliar", "control_doc", "admin", "gerente"],
 
   async montar(cont, ctx) {
     const { h, dinero, numero, toast, descargarCSV, cargarCSS } = ctx.ui;
@@ -67,6 +69,13 @@ export default {
     const selEst = h("select", { class: "campo", onchange: () => pintar() }, opt("", "Todos"), ...["Vendida", "Propuesta", "Cancelada"].map((t) => opt(t)));
     const filtro = (t, el) => h("div", { class: "dsh-filtro" }, h("label", {}, t), el);
     const btnMetas = ctx.esAdmin ? h("button", { class: "btn btn-secundario", onclick: () => panelMetas() }, "⚙ Metas") : null;
+    const btnVendidos = ctx.esAdmin ? h("button", { class: "btn btn-marca", title: "Excel con todos los créditos y grupos vendidos (todas las ventas)",
+      onclick: async (e) => {
+        e.target.disabled = true;
+        try { const n = await descargarVendidos(ctx); toast(`${numero(n)} créditos vendidos descargados.`, "bien"); }
+        catch (er) { toast(er.message, "mal"); }
+        e.target.disabled = false;
+      } }, "⬇ Excel créditos vendidos") : null;
     const btnLigas = ctx.esAdmin ? h("button", { class: "btn btn-secundario", title: "Liga el nombre del vendedor en el Funnel con su usuario", onclick: () => panelLigas() }, "Vendedores ↔ usuarios") : null;
     const panelLigasEl = h("div", { class: "dsh-metas dsh-ligas", hidden: true });
     const avisoSinLiga = h("div", { class: "dsh-aviso", hidden: true },
@@ -97,7 +106,7 @@ export default {
       h("div", { class: "dsh-filtros" }, filtro("AÑO", selAnio), filtro("MES", selMes), filtro("ZONA", selZona), filtro("TIPO", selTipo),
         soloPropio ? null : filtro("VENDEDOR", selVend), filtro("ESTATUS", selEst),
         h("div", { class: "dsh-acc" }, h("button", { class: "btn btn-secundario", onclick: () => limpiar() }, "✕ Limpiar"),
-          h("button", { class: "btn btn-secundario", onclick: () => cargar() }, "⟳"), btnMetas, btnLigas)),
+          h("button", { class: "btn btn-secundario", onclick: () => cargar() }, "⟳"), btnMetas, btnLigas, btnVendidos)),
       panelMetasEl, panelLigasEl, avisoSinLiga,
       seccion(1, soloPropio ? "Mi resultado del mes" : "Resultado del mes", "Vendida contra la meta"),
       h("div", { class: "dsh-kpis" }, kpiEl("gen", "🎯 AVANCE DE LA META", true), kpiEl("ven", "💰 VENDIDO"), kpiEl("fal", "⏳ FALTA PARA LA META"),
