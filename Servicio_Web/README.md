@@ -17,7 +17,7 @@ Servicio_Web/
 │       ├── portal/            ← PORTAL DEL COMPRADOR (sólo rol comprador; no va en modulos.json)
 │       ├── propuesta_ia/      ← estado + municipio + monto → propuesta al instante
 │       ├── restituciones/     ← cambiar crédito/grupo vendido por otro similar (±$5,000)
-│       ├── revision/          ← (validador) revisar, quitar partidas, aprobar/rechazar
+│       ├── revision/          ← (validador) revisar, retirar con restitución, aprobar/rechazar
 │       ├── subbases/          ← (auxiliar de venta) generar la sub base para Funnel
 │       ├── usuarios/          ← (admin) roles y altas
 │       ├── cargas/            ← (admin) bases cargadas
@@ -56,7 +56,12 @@ Servicio_Web/
 │       ├── 48_brokers.sql ← brokers: alta, validación de documentos, resumen de cartera y propuesta de inversión ($0.14 JyP / $0.26 Grupal)
 │       ├── 49_vigencia_vendedores_pagos.sql ← vigencia de 3 días del apartado (pg_cron), vendedores del Funnel ↔ usuarios, retiro por pago (MotherDuck)
 │       ├── 50_control_documental.sql ← vendidos fuera de disponibles + perfil Control documental (revisión, expedientes, fecha de entrega)
-│       └── 51_bases_web.sql ← Control documental sube Base JyP / Grupal desde el sitio; pg_cron la publica
+│       ├── 51_bases_web.sql ← Control documental sube Base JyP / Grupal desde el sitio; pg_cron la publica
+│       ├── 52_accesos_equipos.sql ← bitácora de accesos y equipos por usuario
+│       ├── 53_propuestas_por_credito.sql ← historial de propuestas por crédito/grupo
+│       ├── 54_grupos_liquidados_gerente.sql ← grupos completos, integrantes no vendibles y perfil Gerente
+│       ├── 55_base_comprador_saldos_actuales.sql ← layout final con saldos actuales de la base vigente
+│       └── 56_retiro_revision.sql ← retiro permanente en Revisión con restitución automática o manual
 │   └── functions/enviar-propuesta/ ← Edge Function: aviso por correo (Microsoft 365) y Excel interno
 ├── cargar_supabase.py         ← aplica SQL, sube bases, migra apartados, da admin
 ├── CARGAR_SUPABASE.bat
@@ -69,7 +74,7 @@ Servicio_Web/
 | Paso | Quién | Qué hace | Estatus | Aviso (🔔) a |
 |---|---|---|---|---|
 | 1 | Vendedor | Arma la propuesta y la aparta. Se le asigna **VTA-0300, VTA-0301…** | EN REVISIÓN | Validadores y admins |
-| 2 | Validador | Revisa; puede **quitar partidas** (regresan a Disponible) | EN REVISIÓN | — |
+| 2 | Validador | Revisa; puede **quitar partidas** (regresan a Disponible) o **retirarlas permanentemente** con restitución | EN REVISIÓN | — |
 | 3a | Validador | **Aprueba** | APROBADA | Auxiliares, admins y el vendedor |
 | 3b | Validador | **Rechaza** con motivo; todo regresa a Disponible | RECHAZADA | El vendedor |
 | 4 | Auxiliar de venta | **Genera la sub base** (layout Funnel Latin-1 `VTA-####.csv`) | EN VENTA | El vendedor |
@@ -94,6 +99,9 @@ Estado + municipio (o todos) + monto → arma la propuesta dentro del rango prob
 3. Al aplicar: folio **RST-####**; el reemplazo entra a la misma propuesta (si se vendió antes de la
    página se crea una propuesta RST-#### APROBADA); el original queda **bloqueado** para siempre;
    se avisa al validador y al auxiliar (regenerar sub base).
+
+### Retirar de la base durante la revisión
+En Revisión, el validador puede marcar créditos o grupos y retirarlos con la marca permanente «Promesa de pago» o «Con pagos». El sistema busca automáticamente sustitutos disponibles del mismo estado, priorizando el mismo municipio, con una diferencia máxima de ±$10,000. Si no encuentra una combinación, permite elegir manualmente uno o más créditos/grupos o continuar sin restitución. Los apartados y el capital se recalculan en una sola transacción; las cuentas retiradas quedan excluidas también al publicar futuras bases.
 
 ### Complementar una venta (ventas parciales)
 Bitácora › **➕ Complementar** abre Armar propuesta en modo complemento: lo que selecciones se agrega a

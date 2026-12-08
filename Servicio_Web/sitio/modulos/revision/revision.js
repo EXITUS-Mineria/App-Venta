@@ -7,6 +7,57 @@ import { descargarCuentasRevision } from "../venta/layout.js";
 import { botonPropuestaFinal } from "../venta/propuesta_final.js";
 import { celdaGrupo } from "../venta/grupos.js";
 
+const MARGEN_RESTITUCION = 10000;
+
+export function sugerirReposicionAutomatica(candidatos, capitalObjetivo) {
+  const objetivo = Number(capitalObjetivo);
+  if (!Number.isFinite(objetivo) || objetivo <= 0) return null;
+
+  const probar = (lista, inicio = null) => {
+    const seleccion = [];
+    const usados = new Set();
+    let total = 0;
+    if (inicio) {
+      seleccion.push(inicio);
+      usados.add(`${inicio.tipo}|${inicio.clave}`);
+      total = Number(inicio.capital);
+    }
+    while (total < objetivo - MARGEN_RESTITUCION && seleccion.length < 50) {
+      const restante = objetivo - total;
+      const opciones = lista.filter((c) => {
+        const clave = `${c.tipo}|${c.clave}`;
+        const capital = Number(c.capital);
+        return !usados.has(clave) && capital > 0 && total + capital <= objetivo + MARGEN_RESTITUCION;
+      }).sort((a, b) => Math.abs(restante - Number(a.capital)) - Math.abs(restante - Number(b.capital)));
+      if (!opciones.length) break;
+      const siguiente = opciones[0];
+      seleccion.push(siguiente);
+      usados.add(`${siguiente.tipo}|${siguiente.clave}`);
+      total += Number(siguiente.capital);
+    }
+    if (seleccion.length && Math.abs(total - objetivo) <= MARGEN_RESTITUCION) return seleccion;
+
+    const mejor = lista.filter((c) => Number(c.capital) > 0)
+      .sort((a, b) => Math.abs(objetivo - Number(a.capital)) - Math.abs(objetivo - Number(b.capital)))[0];
+    return mejor && Math.abs(objetivo - Number(mejor.capital)) <= MARGEN_RESTITUCION ? [mejor] : null;
+  };
+
+  const buscar = (lista) => {
+    const directa = probar(lista);
+    if (directa) return directa;
+    const semillas = lista.filter((c) => Number(c.capital) > 0 && Number(c.capital) <= objetivo + MARGEN_RESTITUCION)
+      .sort((a, b) => Math.abs(objetivo - Number(a.capital)) - Math.abs(objetivo - Number(b.capital)))
+      .slice(0, 40);
+    for (const inicio of semillas) {
+      const resultado = probar(lista, inicio);
+      if (resultado) return resultado;
+    }
+    return null;
+  };
+
+  return buscar(candidatos.filter((c) => c.municipio_coincide)) || buscar(candidatos);
+}
+
 export default {
   id: "revision",
   titulo: "Revisión",
@@ -31,8 +82,10 @@ export default {
       { clave: "comprador", titulo: "Comprador" },
       { clave: "tipo_venta", titulo: "Tipo" },
       { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
-    ], { idFila: (p) => p.id_propuesta, claseFila: (p) => (p.id_propuesta === actual?.id_propuesta ? "sel" : ""),
-         vacio: "No hay propuestas por revisar 🎉" });
+    ], {
+      idFila: (p) => p.id_propuesta, claseFila: (p) => (p.id_propuesta === actual?.id_propuesta ? "sel" : ""),
+      vacio: "No hay propuestas por revisar 🎉"
+    });
     tLista.el.addEventListener("click", (e) => {
       const p = tLista.filaDe(e.target.closest("tbody tr")); if (p) abrir(p);
     });
@@ -44,73 +97,78 @@ export default {
     const titulo = h("h3", { style: { margin: 0 } }, "Selecciona una propuesta");
     const sub = h("div", { class: "nota" });
     const kCap = kpi("Capital"), kRango = kpi("Rango objetivo"), kVenta = kpi("Valor de venta"),
-          kPart = kpi("Partidas"), kMora = kpi("Mora promedio");
+      kPart = kpi("Partidas"), kMora = kpi("Mora promedio");
     const lblQuitar = h("span", { class: "nota" });
     const btnQuitar = h("button", { class: "btn btn-secundario", disabled: true, onclick: () => quitarSel() }, "✂ Quitar marcadas");
+    const btnRetirar = h("button", { class: "btn btn-secundario", disabled: true, title: "Retirar permanentemente de la base y sustituir el capital cuando sea posible", onclick: () => retirarSel() }, "⛔ Retirar de la base");
     const btnRechazar = h("button", { class: "btn btn-secundario", disabled: true, onclick: () => revisar(false) }, "✖ Rechazar");
     const btnAprobar = h("button", { class: "btn btn-marca", disabled: true, onclick: () => revisar(true) }, "✔ Aprobar");
-    const btnCuentas = h("button", { class: "btn btn-secundario", disabled: true, title: "Referencias para preguntar si siguen disponibles para venta",
+    const btnCuentas = h("button", {
+      class: "btn btn-secundario", disabled: true, title: "Referencias para preguntar si siguen disponibles para venta",
       onclick: async () => {
         try { const n = await descargarCuentasRevision(ctx, actual); toast(`${numero(n)} cuentas descargadas.`, "bien"); }
         catch (e) { toast(e.message, "mal"); }
-      } }, "⬇ Cuentas");
+      }
+    }, "⬇ Cuentas");
 
-        // ---- nuevo botón: descargar pending ventas ----
-        const btnDescargarPending = h("button", { class: "btn btn-secundario", disabled: true, title: "Descargar ventas pendientes de aprobación",
-          onclick: async () => {
-            if (propuestas.length === 0) { toast("No hay propuestas pendientes.", "advertencia"); return; }
-            let tipo = "3";
-            const menu = document.createElement("select");
-            menu.innerHTML = `
+    // ---- nuevo botón: descargar pending ventas ----
+    const btnDescargarPending = h("button", {
+      class: "btn btn-secundario", disabled: true, title: "Descargar ventas pendientes de aprobación",
+      onclick: async () => {
+        if (propuestas.length === 0) { toast("No hay propuestas pendientes.", "advertencia"); return; }
+        let tipo = "3";
+        const menu = document.createElement("select");
+        menu.innerHTML = `
               <option value="1">JyP</option>
               <option value="2">Grupal</option>
               <option value="3" selected>Todo</option>
             `;
-            if (!(await confirmar("¿Qué ventas desea descargar?", menu))) return;
-            tipo = menu.value;
-            let filtradas = [...propuestas]; // copia
+        if (!(await confirmar("¿Qué ventas desea descargar?", menu))) return;
+        tipo = menu.value;
+        let filtradas = [...propuestas]; // copia
 
-            // Aplicar filtro "Sólo mías" si hay usuario actual
-            if (ctx.usuario && ctx.usuario.trim()) {
-              const soloMias = filtradas.filter((p) => String(p.usuario).trim() === String(ctx.usuario).trim());
-              if (soloMias.length > 0) filtradas = soloMias;
-              else { toast("No hay propuestas de este usuario.", "advertencia"); return; }
-            }
+        // Aplicar filtro "Sólo mías" si hay usuario actual
+        if (ctx.usuario && ctx.usuario.trim()) {
+          const soloMias = filtradas.filter((p) => String(p.usuario).trim() === String(ctx.usuario).trim());
+          if (soloMias.length > 0) filtradas = soloMias;
+          else { toast("No hay propuestas de este usuario.", "advertencia"); return; }
+        }
 
-            // Filtrar por tipo de cartera según la opción
-            if (tipo === "1") { // JyP solo
-              filtradas = filtradas.filter((p) => String(p.tipo_venta || "").trim().toUpperCase() === "JYP");
-            } else if (tipo === "2") { // Grupal solo
-              filtradas = filtradas.filter((p) => String(p.tipo_venta || "").trim().toUpperCase() === "GRUPAL");
-            } else if (tipo === "3") { // Ambos - ya filtradas arriba por usuario, mantener todas
-              // nothing extra - filtradas ya tiene las propuestas pending (con filtro solo mías si aplica)
-            } else {
-              toast("Opción no válida. Use 1=JyP, 2=Grupal, 3=Ambos.", "error");
-              return;
-            }
+        // Filtrar por tipo de cartera según la opción
+        if (tipo === "1") { // JyP solo
+          filtradas = filtradas.filter((p) => String(p.tipo_venta || "").trim().toUpperCase() === "JYP");
+        } else if (tipo === "2") { // Grupal solo
+          filtradas = filtradas.filter((p) => String(p.tipo_venta || "").trim().toUpperCase() === "GRUPAL");
+        } else if (tipo === "3") { // Ambos - ya filtradas arriba por usuario, mantener todas
+          // nothing extra - filtradas ya tiene las propuestas pending (con filtro solo mías si aplica)
+        } else {
+          toast("Opción no válida. Use 1=JyP, 2=Grupal, 3=Ambos.", "error");
+          return;
+        }
 
-            if (filtradas.length === 0) { toast("No hay filas para el tipo seleccionado.", "advertencia"); return; }
+        if (filtradas.length === 0) { toast("No hay filas para el tipo seleccionado.", "advertencia"); return; }
 
-            const cuentas = [];
-            for (const p of filtradas) {
-              const filas = await ctx.rpc("creditos_propuesta", { p_id: p.id_propuesta });
-              cuentas.push(...filas.map((f) => ({
-                IdPropuesta: p.id_propuesta,
-                Comprador: p.comprador || "",
-                TipoCartera: f.tipo,
-                vReference: f.vreference,
-                vGroupId: f.vgroupid || "",
-                Capital: f.capital,
-              })));
-            }
+        const cuentas = [];
+        for (const p of filtradas) {
+          const filas = await ctx.rpc("creditos_propuesta", { p_id: p.id_propuesta });
+          cuentas.push(...filas.map((f) => ({
+            IdPropuesta: p.id_propuesta,
+            Comprador: p.comprador || "",
+            TipoCartera: f.tipo,
+            vReference: f.vreference,
+            vGroupId: f.vgroupid || "",
+            Capital: f.capital,
+          })));
+        }
 
-            if (!cuentas.length) { toast("No hay cuentas para descargar.", "advertencia"); return; }
+        if (!cuentas.length) { toast("No hay cuentas para descargar.", "advertencia"); return; }
 
-            const cols = ["IdPropuesta", "Comprador", "TipoCartera", "vReference", "vGroupId", "Capital"];
-            const nombre = `cuentas_revision_pendientes_${new Date().toISOString().slice(0,10).replace(/-/g,"")}.csv`;
-            ctx.ui.descargarCSV(nombre, cols, cuentas);
-            toast(`${numero(cuentas.length)} cuentas descargadas.`, "bien");
-          } }, "⬇ Pendientes");
+        const cols = ["IdPropuesta", "Comprador", "TipoCartera", "vReference", "vGroupId", "Capital"];
+        const nombre = `cuentas_revision_pendientes_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}.csv`;
+        ctx.ui.descargarCSV(nombre, cols, cuentas);
+        toast(`${numero(cuentas.length)} cuentas descargadas.`, "bien");
+      }
+    }, "⬇ Pendientes");
     const cajaFinal = h("span", { style: { display: "contents" } });
     const tDet = tabla([
       { clave: "tipo", titulo: "Cartera" },
@@ -122,13 +180,17 @@ export default {
       { clave: "colonias", titulo: "Colonia" },
       { clave: "dias", titulo: "Mora", num: true, formato: (v) => dias(v) },
       { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
-      { clave: "ya_vendida", titulo: "Ya vendida en", formato: (_, f) => {
-        const v = yaVendidas.get(`${f.tipo}|${f.clave}`);
-        return v ? h("span", { class: "rev-dup" }, `⚠ ${v.join(", ")}`) : "";
-      } },
-    ], { seleccion: quitar, idFila: (f) => `${f.tipo}|${f.clave}`, alCambiar: () => pintarQuitar(),
-         claseFila: (f) => (yaVendidas.has(`${f.tipo}|${f.clave}`) ? "rev-fila-dup" : ""),
-         vacio: "Sin partidas" });
+      {
+        clave: "ya_vendida", titulo: "Ya vendida en", formato: (_, f) => {
+          const v = yaVendidas.get(`${f.tipo}|${f.clave}`);
+          return v ? h("span", { class: "rev-dup" }, `⚠ ${v.join(", ")}`) : "";
+        }
+      },
+    ], {
+      seleccion: quitar, idFila: (f) => `${f.tipo}|${f.clave}`, alCambiar: () => pintarQuitar(),
+      claseFila: (f) => (yaVendidas.has(`${f.tipo}|${f.clave}`) ? "rev-fila-dup" : ""),
+      vacio: "Sin partidas"
+    });
 
     cont.append(h("div", { class: "rev" },
       h("div", { class: "tarjeta rev-lista" },
@@ -141,7 +203,7 @@ export default {
         h("div", { class: "tarjeta" },
           h("div", { class: "fila", style: { flexWrap: "wrap" } },
             h("div", { style: { flex: "1 1 260px" } }, titulo, sub),
-            h("div", { class: "fila", style: { flex: "0 0 auto", gap: "6px", flexWrap: "wrap" } }, btnCuentas, cajaFinal, btnQuitar, btnRechazar, btnAprobar))),
+            h("div", { class: "fila", style: { flex: "0 0 auto", gap: "6px", flexWrap: "wrap" } }, btnCuentas, cajaFinal, btnQuitar, btnRetirar, btnRechazar, btnAprobar))),
         h("div", { class: "kpis" }, kCap.el, kRango.el, kVenta.el, kPart.el, kMora.el),
         h("div", { class: "tarjeta" },
           h("div", { class: "fila", style: { marginBottom: "6px" } },
@@ -170,7 +232,7 @@ export default {
       actual = null; quitar.clear(); tDet.setFilas([]); avisoDup.hidden = true;
       titulo.textContent = "Selecciona una propuesta"; sub.textContent = "";
       [kCap, kRango, kVenta, kPart, kMora].forEach((k) => k.set("—"));
-      [btnQuitar, btnRechazar, btnAprobar, btnCuentas].forEach((b) => (b.disabled = true));
+      [btnQuitar, btnRetirar, btnRechazar, btnAprobar, btnCuentas].forEach((b) => (b.disabled = true));
       cajaFinal.replaceChildren();
       tLista.redibujar(); pintarQuitar();
     }
@@ -209,10 +271,12 @@ export default {
       if (yaVendidas.size) {
         avisoDup.replaceChildren(h("b", {}, `⚠ ${yaVendidas.size} partidas ya están vendidas en otra venta. `),
           "Cada venta debe llevar créditos y grupos distintos. ",
-          h("button", { class: "btn btn-secundario btn-chico", onclick: () => {
-            partidas.forEach((f) => { if (yaVendidas.has(`${f.tipo}|${f.clave}`)) quitar.add(`${f.tipo}|${f.clave}`); });
-            tDet.redibujar(); pintarQuitar();
-          } }, "Marcarlas para quitar"));
+          h("button", {
+            class: "btn btn-secundario btn-chico", onclick: () => {
+              partidas.forEach((f) => { if (yaVendidas.has(`${f.tipo}|${f.clave}`)) quitar.add(`${f.tipo}|${f.clave}`); });
+              tDet.redibujar(); pintarQuitar();
+            }
+          }, "Marcarlas para quitar"));
         avisoDup.hidden = false;
       } else avisoDup.hidden = true;
 
@@ -231,6 +295,7 @@ export default {
     function pintarQuitar() {
       const marcadas = tDet.filas.filter((f) => quitar.has(`${f.tipo}|${f.clave}`));
       btnQuitar.disabled = !actual || marcadas.length === 0;
+      btnRetirar.disabled = !actual || marcadas.length === 0;
       lblQuitar.textContent = marcadas.length
         ? `${marcadas.length} marcadas para quitar · ${dinero(marcadas.reduce((s, f) => s + f.capital, 0))}` : "";
       lblQuitar.style.color = marcadas.length ? "var(--rojo)" : "";
@@ -249,6 +314,100 @@ export default {
           p_grupos: marcadas.filter((f) => f.tipo === "Grupal").map((f) => f.clave),
         });
         toast(`Se quitaron ${r.quitadas} partidas. Nuevo capital: ${dinero(r.capital)}.`, "bien");
+        quitar.clear();
+      } catch (e) { toast(e.message, "mal", 8000); }
+      await cargar();
+    }
+
+    async function retirarSel() {
+      const propuesta = actual;
+      const marcadas = tDet.filas.filter((f) => quitar.has(`${f.tipo}|${f.clave}`));
+      if (!propuesta || !marcadas.length) return;
+      const capitalRetirado = marcadas.reduce((s, f) => s + Number(f.capital || 0), 0);
+      const motivo = h("select", { class: "campo", style: { width: "100%", marginTop: "8px" } },
+        h("option", { value: "promesa", selected: true }, "Promesa de pago"),
+        h("option", { value: "pago" }, "Con pagos"));
+      const confirmarRetiro = h("div", {},
+        h("p", {}, `Se retirarán ${marcadas.length} partidas de ${propuesta.id_propuesta}. No volverán a estar disponibles en la base mensual.`),
+        h("label", {}, "Clasificación permanente: ", motivo),
+        h("p", { class: "nota" }, `Capital a restituir: ${dinero(capitalRetirado)}; margen permitido: ±${dinero(MARGEN_RESTITUCION)}. Primero se buscará en el mismo municipio y estado.`));
+      if (!(await confirmar("Retirar de la base", confirmarRetiro, "Buscar restitución"))) return;
+
+      const p_refs = marcadas.filter((f) => f.tipo === "JyP").map((f) => f.clave);
+      const p_grupos = marcadas.filter((f) => f.tipo === "Grupal").map((f) => f.clave);
+      let candidatos;
+      try {
+        const respuesta = await ctx.rpc("revision_restitucion_candidatos", {
+          p_id: propuesta.id_propuesta, p_refs, p_grupos,
+        });
+        if (!Array.isArray(respuesta)) throw new Error("La consulta de candidatos devolvió una respuesta inválida.");
+        candidatos = respuesta.map((c) => ({ ...c, capital: Number(c.capital) }));
+      } catch (e) { toast(e.message, "mal", 8000); return; }
+
+      let reposicion = sugerirReposicionAutomatica(candidatos, capitalRetirado);
+      if (reposicion) {
+        const detalle = h("div", {},
+          h("p", {}, "Se encontró una restitución automática cercana al capital retirado:"),
+          h("ul", {}, ...reposicion.map((c) => h("li", {}, `${c.tipo} ${c.clave} · ${c.estado} / ${c.municipio} · ${dinero(c.capital)}`))),
+          h("p", {}, `Total: ${dinero(reposicion.reduce((s, c) => s + c.capital, 0))}.`));
+        if (!(await confirmar("Restitución automática", detalle, "Retirar y sustituir"))) return;
+      } else if (candidatos.length) {
+        const modo = h("select", { class: "campo", style: { width: "100%" } },
+          h("option", { value: "manual", selected: true }, "Elegir restitución manual"),
+          h("option", { value: "sin_restitucion" }, "Retirar sin restituir"));
+        if (!(await confirmar("No se encontró restitución automática", h("div", {},
+          h("p", {}, "Puedes elegir manualmente uno o más créditos/grupos del mismo estado, o continuar sin reemplazo."), modo), "Continuar"))) return;
+        if (modo.value === "manual") {
+          const resumenSeleccion = h("p", { class: "nota" }, "Capital seleccionado: $0.00");
+          const selector = h("select", {
+            class: "campo rev-retiro-select", multiple: true, size: 10,
+            style: { width: "100%", marginTop: "8px" }
+          }, ...candidatos.map((c) => h("option", {
+            value: `${c.tipo}|${c.clave}`,
+          }, `${c.tipo} ${c.clave} · ${c.estado} / ${c.municipio}${c.municipio_coincide ? " · mismo municipio" : ""} · ${dinero(c.capital)}`)));
+          const actualizarResumen = () => {
+            const seleccion = [...selector.selectedOptions];
+            const total = seleccion.reduce((s, option) => {
+              const c = candidatos.find((x) => `${x.tipo}|${x.clave}` === option.value);
+              return s + (c?.capital || 0);
+            }, 0);
+            const diferencia = total - capitalRetirado;
+            resumenSeleccion.textContent = `Capital seleccionado: ${dinero(total)} · diferencia: ${dinero(diferencia)}${Math.abs(diferencia) <= MARGEN_RESTITUCION ? " (dentro del margen)" : " (fuera del margen)"}`;
+            selector.title = `Capital seleccionado: ${dinero(total)}; objetivo ${dinero(capitalRetirado)}`;
+          };
+          selector.addEventListener("change", actualizarResumen);
+          if (!(await confirmar("Restitución manual", h("div", {},
+            h("p", {}, "Selecciona uno o más reemplazos. Usa Ctrl o Cmd para elegir varios; se requiere el mismo estado y un total dentro de ±$10,000."),
+            resumenSeleccion, selector), "Usar selección"))) return;
+          reposicion = [...selector.selectedOptions].map((option) =>
+            candidatos.find((c) => `${c.tipo}|${c.clave}` === option.value)).filter(Boolean);
+          if (!reposicion.length) { toast("Selecciona al menos un reemplazo o vuelve atrás y elige retirar sin restitución.", "mal"); return; }
+        } else {
+          if (!(await confirmar("Retirar sin restitución", `Se retirarán las partidas de ${propuesta.id_propuesta} sin reemplazar el capital. ¿Continuar?`, "Retirar sin reemplazo"))) return;
+          reposicion = [];
+        }
+      } else {
+        if (!(await confirmar("Sin restitución disponible", `No hay créditos ni grupos disponibles en el mismo estado. Se retirarán las partidas de ${propuesta.id_propuesta} sin reemplazar el capital.`, "Retirar sin reemplazo"))) return;
+        reposicion = [];
+      }
+
+      if (actual?.id_propuesta !== propuesta.id_propuesta) { toast("La propuesta seleccionada cambió; vuelve a intentar el retiro.", "mal"); return; }
+      const capitalReemplazo = reposicion.reduce((s, c) => s + c.capital, 0);
+      if (reposicion.length && Math.abs(capitalReemplazo - capitalRetirado) > MARGEN_RESTITUCION) {
+        toast(`El capital manual (${dinero(capitalReemplazo)}) debe quedar dentro de ±${dinero(MARGEN_RESTITUCION)} del capital retirado.`, "mal", 8000);
+        return;
+      }
+      btnRetirar.disabled = true;
+      try {
+        const r = await ctx.rpc("revision_retirar_partidas", {
+          p_id: propuesta.id_propuesta,
+          p_refs,
+          p_grupos,
+          p_motivo: motivo.value,
+          p_reemplazo_refs: reposicion.filter((c) => c.tipo === "JyP").map((c) => c.clave),
+          p_reemplazo_grupos: reposicion.filter((c) => c.tipo === "Grupal").map((c) => c.clave),
+        });
+        toast(`Retiradas ${r.retiradas} partidas; ${r.reemplazos} reemplazos. Nuevo capital: ${dinero(r.capital)}.`, "bien");
         quitar.clear();
       } catch (e) { toast(e.message, "mal", 8000); }
       await cargar();

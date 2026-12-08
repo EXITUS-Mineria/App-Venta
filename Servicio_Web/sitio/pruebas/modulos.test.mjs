@@ -128,6 +128,57 @@ test("Bitácora: exportar genera un CSV con las filas visibles", async () => {
 });
 
 // ---------- Revisión ----------
+test("Revisión: sugiere combinación por municipio y usa el margen simétrico de $10,000", async () => {
+  const { sugerirReposicionAutomatica } = await import("../modulos/revision/revision.js");
+  const candidatos = [
+    { tipo: "Grupal", clave: "G-1", capital: 60000, municipio_coincide: true },
+    { tipo: "Grupal", clave: "G-2", capital: 35000, municipio_coincide: true },
+    { tipo: "JyP", clave: "J-1", capital: 101000, municipio_coincide: false },
+  ];
+  assert.deepEqual(sugerirReposicionAutomatica(candidatos, 100000).map((c) => c.clave), ["G-1", "G-2"]);
+  assert.equal(sugerirReposicionAutomatica([{ tipo: "JyP", clave: "J-2", capital: 120001 }], 100000), null);
+  const requiereOtroInicio = [
+    { tipo: "JyP", clave: "J-72", capital: 72000, municipio_coincide: true },
+    { tipo: "JyP", clave: "J-61", capital: 61000, municipio_coincide: true },
+    { tipo: "JyP", clave: "J-39", capital: 39000, municipio_coincide: true },
+  ];
+  assert.deepEqual(sugerirReposicionAutomatica(requiereOtroInicio, 100000).map((c) => c.clave), ["J-61", "J-39"]);
+});
+
+test("Revisión: retirar aplica restitución automática y registra la marca elegida", async () => {
+  const propuestas = [{ id_propuesta: "VTA-0311", fecha: "2026-01-01T10:00:00Z", usuario: "Ana", comprador: "Cia", tipo_venta: "JyP", capital: 100000, capital_objetivo: 100000, valor_venta: 26000, centavos: 0.26, dias_mora: 12 }];
+  const llamadas = [];
+  const ctx = await ctxMontaje({
+    filas: () => propuestas,
+    rpc: (fn, args) => {
+      llamadas.push([fn, args]);
+      if (fn === "partidas_propuesta") return [{ tipo: "JyP", clave: "V-RET", integrantes: 1, estados: "JALISCO", municipios: "ZAPOPAN", capital: 100000 }];
+      if (fn === "revision_restitucion_candidatos") return [{ tipo: "Grupal", clave: "G-REST", capital: 99000, estado: "JALISCO", municipio: "ZAPOPAN", municipio_coincide: true }];
+      if (fn === "revision_retirar_partidas") return { retiradas: 1, reemplazos: 1, capital: 99000 };
+      return null;
+    },
+  });
+  ctx.ui = {
+    ...ctx.ui, confirmar: async (titulo, cuerpo) => {
+      if (titulo === "Retirar de la base") cuerpo.querySelector("select").value = "pago";
+      return true;
+    }
+  };
+  const c = cont();
+  await (await import("../modulos/revision/revision.js")).default.montar(c, ctx);
+  fila(c, "V-RET").click();
+  [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Retirar de la base")).click();
+  await esperar(5);
+
+  assert.deepEqual(llamadas.find(([fn]) => fn === "revision_restitucion_candidatos")[1], {
+    p_id: "VTA-0311", p_refs: ["V-RET"], p_grupos: [],
+  });
+  assert.deepEqual(llamadas.find(([fn]) => fn === "revision_retirar_partidas")[1], {
+    p_id: "VTA-0311", p_refs: ["V-RET"], p_grupos: [], p_motivo: "pago",
+    p_reemplazo_refs: [], p_reemplazo_grupos: ["G-REST"],
+  });
+});
+
 test("Revisión: lista pendientes, abre la primera y calcula el rango", async () => {
   const props = [
     { id_propuesta: "VTA-0300", fecha: "2026-01-01T10:00:00Z", usuario: "Ana", comprador: "Cia", tipo_venta: "JyP", capital: 200000, capital_objetivo: 200000, valor_venta: 52000, centavos: 0.26, dias_mora: 12 },
@@ -177,10 +228,14 @@ test("Revisión: avisa y marca las partidas que ya están vendidas en otra venta
 test("Ventas duplicadas: KPIs, filtro y justificar", async () => {
   const llamadas = [];
   const dups = [
-    { tipo: "Grupal", clave: "G199051", n_ventas: 3, integrantes_repetidos: 6, mismo_credito: true, revision: "Pendiente",
-      ventas: [{ folio: "VTA-0180", visible: true, comprador: "Lic A" }, { folio: "VTA-0205", visible: true }] },
-    { tipo: "JyP", clave: "1001469165-2", n_ventas: 2, mismo_credito: true, revision: "Restituido", restituido: "RST-0003",
-      ventas: [{ folio: "VTA-0027", visible: true }, { folio: "VTA-0056", visible: true }] },
+    {
+      tipo: "Grupal", clave: "G199051", n_ventas: 3, integrantes_repetidos: 6, mismo_credito: true, revision: "Pendiente",
+      ventas: [{ folio: "VTA-0180", visible: true, comprador: "Lic A" }, { folio: "VTA-0205", visible: true }]
+    },
+    {
+      tipo: "JyP", clave: "1001469165-2", n_ventas: 2, mismo_credito: true, revision: "Restituido", restituido: "RST-0003",
+      ventas: [{ folio: "VTA-0027", visible: true }, { folio: "VTA-0056", visible: true }]
+    },
   ];
   let irA = null;
   const ctx = await ctxMontaje({
@@ -306,8 +361,10 @@ test("Portal: Mis compras calcula etapas, plazo y fecha de entrega", async () =>
 // ---------- Funnel ----------
 test("Funnel: embudo, atraso y edición de una venta", async () => {
   const ventas = [
-    { folio: "VTA-0300", mes: "Enero 2026", comprador: "Cia", capital: 1000, monto_venta: 260, estado: "JALISCO", tipo: "J&P",
-      vendedor: "Ana", estatus_venta: "Vendida", estatus_md: "En Proceso", fecha_limite_md: "2000-01-01", actualizado: "2026-01-01T10:00:00Z", es_mia: true, id_propuesta: "VTA-0300" },
+    {
+      folio: "VTA-0300", mes: "Enero 2026", comprador: "Cia", capital: 1000, monto_venta: 260, estado: "JALISCO", tipo: "J&P",
+      vendedor: "Ana", estatus_venta: "Vendida", estatus_md: "En Proceso", fecha_limite_md: "2000-01-01", actualizado: "2026-01-01T10:00:00Z", es_mia: true, id_propuesta: "VTA-0300"
+    },
   ];
   const ctx = await ctxMontaje({ rpc: (fn) => (fn === "funnel_lista" ? ventas : null), tieneRol: () => true });
   const c = cont();
@@ -327,8 +384,10 @@ test("Funnel: embudo, atraso y edición de una venta", async () => {
 });
 
 test("Funnel: filtro por tipo de venta, comentarios y fechas automáticas", async () => {
-  const base = { mes: "Enero 2026", capital: 1000, monto_venta: 260, estado: "JALISCO", estatus_venta: "Vendida",
-    estatus_md: "En Proceso", actualizado: "2026-01-01T10:00:00Z", es_mia: true, vendedor_user: "u1", vendedor: "Ana" };
+  const base = {
+    mes: "Enero 2026", capital: 1000, monto_venta: 260, estado: "JALISCO", estatus_venta: "Vendida",
+    estatus_md: "En Proceso", actualizado: "2026-01-01T10:00:00Z", es_mia: true, vendedor_user: "u1", vendedor: "Ana"
+  };
   const ventas = [
     { ...base, folio: "VTA-0401", tipo: "J&P", comprador: "Uno", fecha_limite_md: "2999-01-01" },
     { ...base, folio: "VTA-0402", tipo: "Dual", comprador: "Dos", n_comentarios: 2 },
@@ -416,8 +475,10 @@ test("Restituciones: elige venta y luego el grupo de la lista", async () => {
       if (fn === "restitucion_partidas") return [
         { tipo: "Grupal", clave: "G100", nombre: "LAS ROSAS", integrantes: 5, capital: 20000, saldo_total: 25000, dias: 300 },
         { tipo: "Grupal", clave: "G200", nombre: "EL SOL", integrantes: 4, capital: 9000, saldo_total: 9500, dias: 200, restituido: "RST-0001" }];
-      if (fn === "validar_restitucion") return { tipo: "Grupal", clave: args.p_texto, buscado: args.p_texto, capital: 20000, integrantes: 5,
-        vendido: true, bloqueado: false, disponible_en_base: false, venta: { folio: "VTA-0100", historico: true, restringida: false } };
+      if (fn === "validar_restitucion") return {
+        tipo: "Grupal", clave: args.p_texto, buscado: args.p_texto, capital: 20000, integrantes: 5,
+        vendido: true, bloqueado: false, disponible_en_base: false, venta: { folio: "VTA-0100", historico: true, restringida: false }
+      };
       return null;
     },
     filas: () => [],
@@ -444,8 +505,10 @@ test("Restituciones: llega desde Ventas duplicadas con la venta y el grupo", asy
       llamadas.push([fn, args]);
       if (fn === "restitucion_ventas") return [{ folio: "VTA-0180", partidas: 12 }, { folio: "VTA-0205", partidas: 3 }];
       if (fn === "restitucion_partidas") return [{ tipo: "Grupal", clave: "G199051", integrantes: 6, capital: 17879 }];
-      if (fn === "validar_restitucion") return { tipo: "Grupal", clave: "G199051", buscado: "G199051", capital: 17879, vendido: true, bloqueado: false,
-        venta: { folio: "VTA-0180", historico: true, restringida: false } };
+      if (fn === "validar_restitucion") return {
+        tipo: "Grupal", clave: "G199051", buscado: "G199051", capital: 17879, vendido: true, bloqueado: false,
+        venta: { folio: "VTA-0180", historico: true, restringida: false }
+      };
       return null;
     },
     filas: () => [],
@@ -485,11 +548,15 @@ test("Restituciones: venta vieja que ya no viene en la base y sin capital", asyn
   const ctx = await ctxMontaje({
     rpc: (fn, args) => {
       llamadas.push([fn, args]);
-      if (fn === "validar_restitucion") return { tipo: "JyP", clave: "1000123456-1", buscado: "1000123456-1", en_base: false, capital: null,
+      if (fn === "validar_restitucion") return {
+        tipo: "JyP", clave: "1000123456-1", buscado: "1000123456-1", en_base: false, capital: null,
         integrantes: null, dias: null, vendido: true, bloqueado: false, disponible_en_base: false, estatus_base: "No está en la base del mes",
         venta: { folio: "VTA-0035", comprador: "Lic. Y", vendedor: "Rubén", historico: true, archivo: "base_completa.xlsx", restringida: false },
-        detalle_historico: { folio: "VTA-0035", creditos: 1, capital: null, saldo_total: 52000.5, dias: 400,
-          filas: [{ vreference: "1000123456-1", nombre: "PEREZ LUIS", saldo_total: 52000.5, dias: 400, ult_pago: "2025-04-28" }] } };
+        detalle_historico: {
+          folio: "VTA-0035", creditos: 1, capital: null, saldo_total: 52000.5, dias: 400,
+          filas: [{ vreference: "1000123456-1", nombre: "PEREZ LUIS", saldo_total: 52000.5, dias: 400, ult_pago: "2025-04-28" }]
+        }
+      };
       if (fn === "sugerir_restitucion") return [{ clave: "1000999999-9", integrantes: 1, capital: 15100, diferencia: 100, dias: 200 }];
       if (fn === "aplicar_restitucion") return { id_restitucion: "RST-0009", original: "1000123456-1", reemplazo: "1000999999-9", diferencia: 100, id_propuesta: "RST-0009", propuesta_nueva: true };
       return null;
@@ -571,10 +638,12 @@ test("Bases: muestra las exclusiones y su interruptor", async () => {
 test("Portal: Inicio muestra nivel de lealtad y casos de éxito", async () => {
   const ctx = await ctxMontaje({
     rpc: (fn) => (fn === "portal_inicio" ? { comprador: "ACME", propuestas: 0, propuestas_pendientes: 0, compras: 3, monto_compras: 15000, solicitudes_abiertas: 0 }
-      : fn === "portal_mi_nivel" ? { activo: true, nivel: "Bronce", color: "#b0773b", compras_12m: 3, monto_12m: 150000, beneficios: "Medio centavo de descuento",
-          siguiente: { nivel: "Plata", faltan_compras: 1, faltan_monto: 150000, beneficios: "1 centavo" } }
-      : fn === "portal_noticias" ? [{ id: 1, titulo: "Sentencia favorable", resumen: "Recuperación en 90 días", contenido: "Detalle", categoria: "Caso de éxito", fecha: "2026-11-20" }]
-      : null),
+      : fn === "portal_mi_nivel" ? {
+        activo: true, nivel: "Bronce", color: "#b0773b", compras_12m: 3, monto_12m: 150000, beneficios: "Medio centavo de descuento",
+        siguiente: { nivel: "Plata", faltan_compras: 1, faltan_monto: 150000, beneficios: "1 centavo" }
+      }
+        : fn === "portal_noticias" ? [{ id: 1, titulo: "Sentencia favorable", resumen: "Recuperación en 90 días", contenido: "Detalle", categoria: "Caso de éxito", fecha: "2026-11-20" }]
+          : null),
     perfil: { rol: "comprador", nombre: "ACME" },
   });
   const c = cont();
@@ -619,8 +688,10 @@ test("Compradores: responde una oferta con contraoferta", async () => {
   const ctx = await ctxMontaje({
     rpc: (fn, a) => {
       llam.push([fn, a]);
-      if (fn === "ofertas_lista") return [{ id: 7, folio: "VTA-0400", comprador: "ACME", nivel: "Plata", centavos: 0.12, capital: 100000, monto: 12000,
-        centavos_propuesta: 0.16, precio_propuesta: 16000, estatus: "NUEVA", fecha: "2026-11-20" }];
+      if (fn === "ofertas_lista") return [{
+        id: 7, folio: "VTA-0400", comprador: "ACME", nivel: "Plata", centavos: 0.12, capital: 100000, monto: 12000,
+        centavos_propuesta: 0.16, precio_propuesta: 16000, estatus: "NUEVA", fecha: "2026-11-20"
+      }];
       return fn.endsWith("_lista") || fn === "compradores_nombres_funnel" ? [] : null;
     },
     esAdmin: true,
@@ -645,10 +716,14 @@ test("Ventas duplicadas: clic en una venta abre la ventana y restituye en esa ve
   const ctx = await ctxMontaje({
     rpc: (fn, a) => {
       llam.push([fn, a]);
-      if (fn === "ventas_duplicadas") return [{ tipo: "Grupal", clave: "G199051", n_ventas: 2, revision: "Pendiente", integrantes_repetidos: 6,
-        ventas: [{ folio: "VTA-0180", comprador: "LUIS HERNANDEZ", visible: true }, { folio: "VTA-0214", comprador: "ARROYO SALGADO", visible: true }] }];
-      if (fn === "validar_restitucion") return { tipo: "Grupal", clave: "G199051", buscado: "G199051", capital: 20000, integrantes: 6, dias: 100,
-        estados: "México", vendido: true, bloqueado: false, en_base: true };
+      if (fn === "ventas_duplicadas") return [{
+        tipo: "Grupal", clave: "G199051", n_ventas: 2, revision: "Pendiente", integrantes_repetidos: 6,
+        ventas: [{ folio: "VTA-0180", comprador: "LUIS HERNANDEZ", visible: true }, { folio: "VTA-0214", comprador: "ARROYO SALGADO", visible: true }]
+      }];
+      if (fn === "validar_restitucion") return {
+        tipo: "Grupal", clave: "G199051", buscado: "G199051", capital: 20000, integrantes: 6, dias: 100,
+        estados: "México", vendido: true, bloqueado: false, en_base: true
+      };
       if (fn === "sugerir_restitucion") return [{ clave: "G555", integrantes: 5, estados: "México", municipios: "X", dias: 90, capital: 20500, diferencia: 500 }];
       if (fn === "aplicar_restitucion") return { id_restitucion: "RST-0009", original: "G199051", reemplazo: "G555", diferencia: 500, id_propuesta: "RST-0009", propuesta_nueva: true };
       return null;
@@ -711,8 +786,12 @@ test("Aviso a expedientes sin correo de Microsoft 365: ofrece mandarlo desde Out
 
 test("Portal ⚙️: guarda el correo y saludo de expedientes", async () => {
   const llam = [];
-  const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]); return fn === "config_lista"
-    ? [{ clave: "expedientes_aviso", valor: true }, { clave: "expedientes_correo", valor: "" }, { clave: "expedientes_nombre", valor: "Pamela Ingrid" }] : null; } });
+  const ctx = await ctxMontaje({
+    rpc: (fn, a) => {
+      llam.push([fn, a]); return fn === "config_lista"
+        ? [{ clave: "expedientes_aviso", valor: true }, { clave: "expedientes_correo", valor: "" }, { clave: "expedientes_nombre", valor: "Pamela Ingrid" }] : null;
+    }
+  });
   const { ajustesPortal } = await import("../modulos/compradores/extras.js");
   const c = cont();
   await ajustesPortal(ctx, c);
@@ -730,10 +809,12 @@ test("Compradores: compras del año, zonas y armar paquete con sus zonas", async
   const ctx = await ctxMontaje({
     rpc: (fn, a) => {
       llam.push([fn, a]);
-      if (fn === "compradores_resumen") return [{ clave: "N:ARROYO", comprador: "ARROYO SALGADO", registrado: false, ventas: 7, capital: 1248610, monto: 254000,
+      if (fn === "compradores_resumen") return [{
+        clave: "N:ARROYO", comprador: "ARROYO SALGADO", registrado: false, ventas: 7, capital: 1248610, monto: 254000,
         centavos: 0.2034, meses: [0, 0, 47000, 34000, 43000, 0, 0, 30000, 35000, 35000, 30000, 0], tipo_principal: "Grupal", primera: "2026-03-02", ultima: "2026-11-10",
         estados: [{ estado: "Mexico", capital: 1000000, creditos: 200 }, { estado: "Puebla", capital: 248610, creditos: 40 }],
-        municipios: [{ municipio: "Ixtapaluca", estado: "Mexico", capital: 365795, creditos: 32 }], detalle: [{ folio: "VTA-0214", fecha: "2026-11-10", tipo: "Grupal", capital: 150000, monto: 30000 }] }];
+        municipios: [{ municipio: "Ixtapaluca", estado: "Mexico", capital: 365795, creditos: 32 }], detalle: [{ folio: "VTA-0214", fecha: "2026-11-10", tipo: "Grupal", capital: 150000, monto: 30000 }]
+      }];
       if (fn === "paquetes_lista") return [];
       if (fn === "paquete_vista_previa") return { capital: 500000, creditos: 80, grupos: 12, municipios: 1, dias: 120 };
       return fn.endsWith("_lista") ? [] : null;
@@ -765,12 +846,18 @@ test("Portal: Tienda muestra recomendados y paquetes y pide una propuesta", asyn
   const ctx = await ctxMontaje({
     rpc: (fn, a) => {
       llam.push([fn, a]);
-      if (fn === "portal_tienda") return { descuento_centavos: 0.01, mi_centavos: 0.2, mi_capital_promedio: 200000,
-        recomendados: [{ tipo: "Grupal", estado: "Mexico", municipios: ["Ixtapaluca"], ventas: 3, capital_comprado: 600000,
-          disponible: { capital: 900000, creditos: 150, grupos: 20, dias: 200 }, disponible_estado: { capital: 5000000, creditos: 900, grupos: 120 } }],
+      if (fn === "portal_tienda") return {
+        descuento_centavos: 0.01, mi_centavos: 0.2, mi_capital_promedio: 200000,
+        recomendados: [{
+          tipo: "Grupal", estado: "Mexico", municipios: ["Ixtapaluca"], ventas: 3, capital_comprado: 600000,
+          disponible: { capital: 900000, creditos: 150, grupos: 20, dias: 200 }, disponible_estado: { capital: 5000000, creditos: 900, grupos: 120 }
+        }],
         populares: [],
-        paquetes: [{ id: 5, titulo: "JyP Veracruz 90+", tipo: "JyP", estados: ["Veracruz"], municipios: [], capital: 1000000, centavos: 0.15,
-          centavos_lealtad: 0.14, destacado: true, disponible: { capital: 3000000, creditos: 400, dias: 300 } }] };
+        paquetes: [{
+          id: 5, titulo: "JyP Veracruz 90+", tipo: "JyP", estados: ["Veracruz"], municipios: [], capital: 1000000, centavos: 0.15,
+          centavos_lealtad: 0.14, destacado: true, disponible: { capital: 3000000, creditos: 400, dias: 300 }
+        }]
+      };
       if (fn === "portal_pedir_paquete") return 77;
       return null;
     },
@@ -789,8 +876,10 @@ test("Portal: Tienda muestra recomendados y paquetes y pide una propuesta", asyn
 });
 
 test("Compras del año: el detalle se abre debajo del comprador tocado y se cierra al tocarlo otra vez", async () => {
-  const fila2 = (n) => ({ clave: `N:${n}`, comprador: n, registrado: false, ventas: 1, capital: 100, monto: 20, centavos: 0.2, meses: Array(12).fill(0),
-    estados: [{ estado: "Mexico", capital: 100, creditos: 1 }], municipios: [], detalle: [{ folio: `F-${n}` }] });
+  const fila2 = (n) => ({
+    clave: `N:${n}`, comprador: n, registrado: false, ventas: 1, capital: 100, monto: 20, centavos: 0.2, meses: Array(12).fill(0),
+    estados: [{ estado: "Mexico", capital: 100, creditos: 1 }], municipios: [], detalle: [{ folio: `F-${n}` }]
+  });
   const ctx = await ctxMontaje({ rpc: (fn) => (fn === "compradores_resumen" ? [fila2("AAA"), fila2("BBB")] : fn.endsWith("_lista") ? [] : null), esAdmin: true });
   const { comprasPorComprador } = await import("../modulos/compradores/analisis.js");
   const c = cont();
@@ -807,11 +896,13 @@ test("Compras del año: el detalle se abre debajo del comprador tocado y se cier
 test("Tienda: paquetes de $10,000 por estado/municipio, ofertas y carrito", async () => {
   const llam = [];
   const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]); return fn === "portal_pedir_carrito" ? { solicitudes: [91, 92] } : null; } });
-  const cat = { activo: true, monto_paquete: 10000, centavos: 0.15, centavos_oferta: 0.1, capital_paquete: 66667, capital_paquete_oferta: 100000, descuento_centavos: 0,
+  const cat = {
+    activo: true, monto_paquete: 10000, centavos: 0.15, centavos_oferta: 0.1, capital_paquete: 66667, capital_paquete_oferta: 100000, descuento_centavos: 0,
     estados: [
       { tipo: "JyP", estado: "Guerrero", oferta: true, paquetes: 40, capital: 4100000, dias: 900, municipios: [{ municipio: "Acapulco De Juarez", paquetes: 12, creditos: 300, capital: 1250000, dias: 800 }] },
       { tipo: "JyP", estado: "Mexico", oferta: false, paquetes: 30, capital: 2000000, dias: 700, municipios: [{ municipio: "Chalco", paquetes: 5, creditos: 80, capital: 340000, dias: 600 }] },
-      { tipo: "Grupal", estado: "Mexico", oferta: false, paquetes: 9, capital: 600000, dias: 300, municipios: [{ municipio: "Ixtapaluca", paquetes: 3, creditos: 40, grupos: 6, capital: 210000, dias: 250 }] }] };
+      { tipo: "Grupal", estado: "Mexico", oferta: false, paquetes: 9, capital: 600000, dias: 300, municipios: [{ municipio: "Ixtapaluca", paquetes: 3, creditos: 40, grupos: 6, capital: 210000, dias: 250 }] }]
+  };
   const { paquetesAuto } = await import("../modulos/portal/tienda.js");
   const c = cont();
   paquetesAuto(ctx, c, cat);
@@ -835,11 +926,17 @@ test("Tienda: paquetes de $10,000 por estado/municipio, ofertas y carrito", asyn
 
 test("Compradores › Tienda: configura paquetes automáticos y ve estados en oferta", async () => {
   const llam = [];
-  const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]);
-    if (fn === "tienda_resumen") return { activo: true, monto_paquete: 10000, centavos: 0.15, centavos_oferta: 0.1, oferta_dias: 90,
-      estados: [{ estado: "Guerrero", con_venta: false, ventas: 1, ultima: "2026-04-12", vendido: 27932, jyp: 4000000, grupal: 900000, capital: 4900000, paquetes: 49 },
-                { estado: "Mexico", con_venta: true, ventas: 59, ultima: "2026-11-20", vendido: 15000000, jyp: 1000, grupal: 2000, capital: 3000, paquetes: 0 }] };
-    return fn.endsWith("_lista") ? [] : null; }, esAdmin: true });
+  const ctx = await ctxMontaje({
+    rpc: (fn, a) => {
+      llam.push([fn, a]);
+      if (fn === "tienda_resumen") return {
+        activo: true, monto_paquete: 10000, centavos: 0.15, centavos_oferta: 0.1, oferta_dias: 90,
+        estados: [{ estado: "Guerrero", con_venta: false, ventas: 1, ultima: "2026-04-12", vendido: 27932, jyp: 4000000, grupal: 900000, capital: 4900000, paquetes: 49 },
+        { estado: "Mexico", con_venta: true, ventas: 59, ultima: "2026-11-20", vendido: 15000000, jyp: 1000, grupal: 2000, capital: 3000, paquetes: 0 }]
+      };
+      return fn.endsWith("_lista") ? [] : null;
+    }, esAdmin: true
+  });
   const { tiendaAdmin } = await import("../modulos/compradores/analisis.js");
   const c = cont();
   await tiendaAdmin(ctx, c, true);
@@ -854,8 +951,10 @@ test("Compradores › Tienda: configura paquetes automáticos y ve estados en of
 test("Carpeta: los documentos del comprador se comparten entre sus ventas; el pago es por venta", async () => {
   const llam = [];
   const ctx = await ctxMontaje({
-    rpc: (fn, a) => { llam.push([fn, a]);
-      return fn === "comprador_documentos" ? (a.p_tipo === "ine" ? [{ id: 9, folio: "VTA-0200", tipo: "ine", nombre: "INE.pdf", ruta: "VTA-0200/ine/1_INE.pdf", mime: "application/pdf", bytes: 1000 }] : []) : null; },
+    rpc: (fn, a) => {
+      llam.push([fn, a]);
+      return fn === "comprador_documentos" ? (a.p_tipo === "ine" ? [{ id: 9, folio: "VTA-0200", tipo: "ine", nombre: "INE.pdf", ruta: "VTA-0200/ine/1_INE.pdf", mime: "application/pdf", bytes: 1000 }] : []) : null;
+    },
     filas: () => [],
   });
   const { bloqueCarpeta } = await import("../modulos/funnel/carpeta.js");
@@ -871,19 +970,25 @@ test("Carpeta: los documentos del comprador se comparten entre sus ventas; el pa
 });
 
 // ---------- Brokers ----------
-const AVANCE = (est) => ({ tipos: ["ine", "comprobante_fiscal", "comprobante_domicilio", "alta_comprador", "nda"].map((t) => ({ tipo: t, estatus: est })),
-  subidos: est === "falta" ? 0 : 5, aprobados: est === "aprobado" ? 5 : 0, requeridos: 5 });
+const AVANCE = (est) => ({
+  tipos: ["ine", "comprobante_fiscal", "comprobante_domicilio", "alta_comprador", "nda"].map((t) => ({ tipo: t, estatus: est })),
+  subidos: est === "falta" ? 0 : 5, aprobados: est === "aprobado" ? 5 : 0, requeridos: 5
+});
 const RESUMEN = {
   tarifas: { JyP: 0.14, Grupal: 0.26 },
   tipos: [{ tipo: "JyP", creditos: 10, grupos: 0, capital: 100000, dias: 200, estados: 1, municipios: 2, precio: 14000 },
-    { tipo: "Grupal", creditos: 20, grupos: 4, capital: 200000, dias: 120, estados: 1, municipios: 1, precio: 52000 }],
+  { tipo: "Grupal", creditos: 20, grupos: 4, capital: 200000, dias: 120, estados: 1, municipios: 1, precio: 52000 }],
   mora: [{ tipo: "JyP", tramo: "0-90", creditos: 10, capital: 100000 }],
-  estados: [{ clave: "GUERRERO", estado: "Guerrero", jyp: { creditos: 10, capital: 100000 }, grupal: { creditos: 20, grupos: 4, capital: 200000 }, capital: 300000,
-    municipios: [{ clave: "ACAPULCO DE JUAREZ", municipio: "Acapulco De Juarez", jyp: 60000, grupal: 200000, creditos: 25 }, { clave: "IGUALA", municipio: "Iguala", jyp: 40000, grupal: 0, creditos: 5 }] }],
+  estados: [{
+    clave: "GUERRERO", estado: "Guerrero", jyp: { creditos: 10, capital: 100000 }, grupal: { creditos: 20, grupos: 4, capital: 200000 }, capital: 300000,
+    municipios: [{ clave: "ACAPULCO DE JUAREZ", municipio: "Acapulco De Juarez", jyp: 60000, grupal: 200000, creditos: 25 }, { clave: "IGUALA", municipio: "Iguala", jyp: 40000, grupal: 0, creditos: 5 }]
+  }],
 };
-const SIM = { creditos: 30, grupos: 4, capital: 300000, monto: 66000, dias: 150, tarifas: { JyP: 0.14, Grupal: 0.26 },
+const SIM = {
+  creditos: 30, grupos: 4, capital: 300000, monto: 66000, dias: 150, tarifas: { JyP: 0.14, Grupal: 0.26 },
   por_tipo: [{ tipo: "JyP", creditos: 10, grupos: 0, capital: 100000, centavos: 0.14, monto: 14000 }, { tipo: "Grupal", creditos: 20, grupos: 4, capital: 200000, centavos: 0.26, monto: 52000 }],
-  lineas: [{ tipo: "Grupal", estado: "Guerrero", municipio: "Acapulco De Juarez", creditos: 20, grupos: 4, capital: 200000, dias: 120, monto: 52000 }] };
+  lineas: [{ tipo: "Grupal", estado: "Guerrero", municipio: "Acapulco De Juarez", creditos: 20, grupos: 4, capital: 200000, dias: 120, monto: 52000 }]
+};
 
 test("Broker: inicio muestra la validación pendiente y sus documentos", async () => {
   const ctx = await ctxMontaje({ perfil: { rol: "broker" }, rpc: (fn) => (fn === "broker_inicio" ? { id: 3, broker: "BRK SA", estatus: "documentos", avance: AVANCE("falta"), tarifas: { JyP: 0.14, Grupal: 0.26 }, propuestas: 0 } : null) });
@@ -911,8 +1016,12 @@ test("Broker: resumen de cartera JyP y Grupal, municipios debajo del estado", as
 
 test("Broker: la propuesta de inversión se arma sola al elegir estado y no se envía sin validar", async () => {
   const llam = [];
-  const ctx = await ctxMontaje({ perfil: { rol: "broker" }, rpc: (fn, a) => { llam.push([fn, a]);
-    return fn === "broker_resumen_cartera" ? RESUMEN : fn === "broker_inicio" ? { id: 3, estatus: "revision", avance: AVANCE("pendiente"), tarifas: RESUMEN.tarifas } : fn === "broker_simular" ? SIM : null; } });
+  const ctx = await ctxMontaje({
+    perfil: { rol: "broker" }, rpc: (fn, a) => {
+      llam.push([fn, a]);
+      return fn === "broker_resumen_cartera" ? RESUMEN : fn === "broker_inicio" ? { id: 3, estatus: "revision", avance: AVANCE("pendiente"), tarifas: RESUMEN.tarifas } : fn === "broker_simular" ? SIM : null;
+    }
+  });
   const { modulos } = await import("../modulos/brokers/portal.js");
   const c = cont();
   await modulos[2].montar(c, ctx);
@@ -934,10 +1043,14 @@ test("Broker: la propuesta de inversión se arma sola al elegir estado y no se e
 
 test("Brokers (interno): el detalle se abre debajo del broker y permite aprobar documentos", async () => {
   const llam = [];
-  const ctx = await ctxMontaje({ esAdmin: true, rpc: (fn, a) => { llam.push([fn, a]);
-    if (fn === "brokers_lista") return [{ id: 3, nombre: "BRK SA", estatus: "revision", avance: AVANCE("pendiente"), accesos: [], abiertas: 0, monto_aceptado: 0 }];
-    if (fn === "broker_documentos") return [{ id: 11, tipo: "ine", nombre: "INE.pdf", ruta: "BRK-3/ine/1_INE.pdf", estatus: "pendiente", bytes: 1000, fecha: "2026-11-27T10:00:00Z" }];
-    return null; } });
+  const ctx = await ctxMontaje({
+    esAdmin: true, rpc: (fn, a) => {
+      llam.push([fn, a]);
+      if (fn === "brokers_lista") return [{ id: 3, nombre: "BRK SA", estatus: "revision", avance: AVANCE("pendiente"), accesos: [], abiertas: 0, monto_aceptado: 0 }];
+      if (fn === "broker_documentos") return [{ id: 11, tipo: "ine", nombre: "INE.pdf", ruta: "BRK-3/ine/1_INE.pdf", estatus: "pendiente", bytes: 1000, fecha: "2026-11-27T10:00:00Z" }];
+      return null;
+    }
+  });
   const mod = (await import("../modulos/brokers/brokers.js")).default;
   const c = cont();
   await mod.montar(c, ctx);
@@ -967,11 +1080,15 @@ test("Bitácora: venceEn muestra el tiempo que le queda al apartado", async () =
 
 test("Bases: pagos en MotherDuck es automático, muestra la última sincronización y baja los retiros", async () => {
   const llam = [];
-  const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]);
-    if (fn === "exclusiones_resumen") return [{ origen: "pago_md", cargados: 120, vigentes: 120, jyp_fuera: 30, grupos_fuera: 4, activo: true }];
-    if (fn === "config_lista") return [{ clave: "pagos_md_activo", valor: true }, { clave: "pagos_md_ultima", valor: { fecha: "2026-11-27T20:00:00Z", desde: "2026-11-13", en_cartera: 120, nuevos: 7, retirados_disponibles: 5, propuestas: 1 } }];
-    if (fn === "retiros_pago_lista") return [{ creado: "2026-11-27T20:00:00Z", accion: "quitado_de_propuesta", vreference: "1-1", clave: "J:1-1", id_propuesta: "VTA-0300" }];
-    return null; } });
+  const ctx = await ctxMontaje({
+    rpc: (fn, a) => {
+      llam.push([fn, a]);
+      if (fn === "exclusiones_resumen") return [{ origen: "pago_md", cargados: 120, vigentes: 120, jyp_fuera: 30, grupos_fuera: 4, activo: true }];
+      if (fn === "config_lista") return [{ clave: "pagos_md_activo", valor: true }, { clave: "pagos_md_ultima", valor: { fecha: "2026-11-27T20:00:00Z", desde: "2026-11-13", en_cartera: 120, nuevos: 7, retirados_disponibles: 5, propuestas: 1 } }];
+      if (fn === "retiros_pago_lista") return [{ creado: "2026-11-27T20:00:00Z", accion: "quitado_de_propuesta", vreference: "1-1", clave: "J:1-1", id_propuesta: "VTA-0300" }];
+      return null;
+    }
+  });
   const c = cont();
   await (await import("../modulos/cargas/cargas.js")).default.montar(c, ctx);
   await esperar(5);
@@ -988,7 +1105,7 @@ test("Sincronización de pagos: detecta columnas de fecha y monto de lpagos", as
   const { createRequire } = await import("node:module");
   const { elegirColumnas } = createRequire(import.meta.url)("../../sync_pagos.js");
   const cols = [{ column_name: "Ref Pag", data_type: "VARCHAR" }, { column_name: "Sucursal", data_type: "VARCHAR" },
-    { column_name: "Fecha Pago", data_type: "DATE" }, { column_name: "Importe", data_type: "DECIMAL(18,2)" }];
+  { column_name: "Fecha Pago", data_type: "DATE" }, { column_name: "Importe", data_type: "DECIMAL(18,2)" }];
   assert.deepEqual(elegirColumnas(cols), { fecha: "Fecha Pago", monto: "Importe" });
   assert.throws(() => elegirColumnas([{ column_name: "Ref Pag", data_type: "VARCHAR" }]), /MD_PAGOS_FECHA/);
   assert.throws(() => elegirColumnas([{ column_name: "Referencia", data_type: "VARCHAR" }]), /Ref Pag/);
@@ -1010,15 +1127,21 @@ test("Venta y Propuesta IA avisan la vigencia de 5 días naturales del apartado"
 // ---------- Control documental ----------
 test("Control documental: bandeja, detalle debajo de la venta con alertas y confirmación con fecha de entrega", async () => {
   const llam = [];
-  const venta = { folio: "VTA-0300", estatus: "en_revision", comprador: "Fondo A", tipo: "JyP", capital: 1000, partidas: 2, grupos: 0,
-    exp_pendientes: 0, exp_existen: 1, exp_no_existen: 1, pag_pendientes: 0, alertas: 1, limite: "2099-12-01", vendedor: "Sandibel" };
-  const ctx = await ctxMontaje({ perfil: { rol: "control_doc" }, rpc: (fn, a) => { llam.push([fn, a]);
-    if (fn === "cd_bandeja") return [venta];
-    if (fn === "cd_partidas_de") return [
-      { id: 1, tipo: "JyP", vreference: "1-1", capital: 500, alerta: "Vendido en VTA-0200 (Vendida)", expediente: "existe", pagare: "existe" },
-      { id: 2, tipo: "JyP", vreference: "2-2", capital: 500, alerta: null, expediente: "no_existe", pagare: "existe" }];
-    if (fn === "cd_confirmar") return { partidas: 2, existen: 1 };
-    return null; } });
+  const venta = {
+    folio: "VTA-0300", estatus: "en_revision", comprador: "Fondo A", tipo: "JyP", capital: 1000, partidas: 2, grupos: 0,
+    exp_pendientes: 0, exp_existen: 1, exp_no_existen: 1, pag_pendientes: 0, alertas: 1, limite: "2099-12-01", vendedor: "Sandibel"
+  };
+  const ctx = await ctxMontaje({
+    perfil: { rol: "control_doc" }, rpc: (fn, a) => {
+      llam.push([fn, a]);
+      if (fn === "cd_bandeja") return [venta];
+      if (fn === "cd_partidas_de") return [
+        { id: 1, tipo: "JyP", vreference: "1-1", capital: 500, alerta: "Vendido en VTA-0200 (Vendida)", expediente: "existe", pagare: "existe" },
+        { id: 2, tipo: "JyP", vreference: "2-2", capital: 500, alerta: null, expediente: "no_existe", pagare: "existe" }];
+      if (fn === "cd_confirmar") return { partidas: 2, existen: 1 };
+      return null;
+    }
+  });
   const mod = (await import("../modulos/control_doc/control_doc.js")).default;
   assert.deepEqual(mod.roles, ["control_doc", "auxiliar"]);
   const c = cont();
@@ -1049,15 +1172,17 @@ test("Control documental: revisa la base antes de subirla (columnas obligatorias
   const { revisarBase, limpiarEncabezado } = await import("../modulos/control_doc/control_doc.js");
   assert.deepEqual(limpiarEncabezado(["﻿vReference", "", "Estado", "estado"]), ["vReference", "columna_2", "Estado", "estado_2"]);
   const ok = revisarBase([["vReference", "Estado", "Municipio", "nPendingK", "Estatus", "iDays"], ["1-1", "JALISCO", "ZAPOPAN", "100", "Disponible", "40"],
-    ["2-2", "JALISCO", "ZAPOPAN", "50", "Propuesta/Venta", "10"], ["", "", "", "", "", ""]], "JyP");
+  ["2-2", "JALISCO", "ZAPOPAN", "50", "Propuesta/Venta", "10"], ["", "", "", "", "", ""]], "JyP");
   assert.deepEqual(ok.faltan, []); assert.equal(ok.filas.length, 2); assert.equal(ok.disponibles, 1);
   const mal = revisarBase([["vReference", "Estado", "Municipio", "nPendingK", "Estatus"], ["1", "a", "b", "1", "Disponible"]], "Grupal");
   assert.deepEqual(mal.faltan, ["vGroupId", "iDays / Diasatraso_hoy"]);
 });
 
 test("Control documental: la pestaña Subir bases muestra las cargas", async () => {
-  const ctx = await ctxMontaje({ perfil: { rol: "control_doc" }, rpc: (fn) => (fn === "cd_bandeja" ? [] : fn === "bases_estado"
-    ? [{ id: 1, cartera: "Grupal", archivo: "Base Grupal.csv", filas_esperadas: 10, filas_subidas: 10, disponibles: 9, estatus: "en_cola", creado: "2026-11-29T19:00:00Z" }] : null) });
+  const ctx = await ctxMontaje({
+    perfil: { rol: "control_doc" }, rpc: (fn) => (fn === "cd_bandeja" ? [] : fn === "bases_estado"
+      ? [{ id: 1, cartera: "Grupal", archivo: "Base Grupal.csv", filas_esperadas: 10, filas_subidas: 10, disponibles: 9, estatus: "en_cola", creado: "2026-11-29T19:00:00Z" }] : null)
+  });
   const c = cont();
   await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
   [...c.querySelectorAll('[role="tab"]')].find((b) => b.textContent === "Subir bases").click();
@@ -1069,13 +1194,17 @@ test("Control documental: la pestaña Subir bases muestra las cargas", async () 
 
 test("Propuesta IA: arma la propuesta desde el texto y corrige la escritura de los lugares", async () => {
   const llam = [];
-  const ctx = await ctxMontaje({ rpc: (fn, a) => { llam.push([fn, a]);
-    if (fn === "catalogo_geo") return [{ estado: "JALISCO", municipio: "GUADALAJARA", registros: 5 }, { estado: "JALISCO", municipio: "ZAPOPAN", registros: 5 }];
-    if (fn === "buscar_grupos") return [
-      { vgroupid: "G1", estados: "JALISCO", municipios: "GUADALAJARA", integrantes: 5, dias_promedio: 200, capital: 30000, disponible: true },
-      { vgroupid: "G2", estados: "JALISCO", municipios: "GUADALAJARA", integrantes: 5, dias_promedio: 150, capital: 27692, disponible: true },
-      { vgroupid: "G3", estados: "JALISCO", municipios: "ZAPOPAN", integrantes: 5, dias_promedio: 100, capital: 50000, disponible: true }];
-    return []; } });
+  const ctx = await ctxMontaje({
+    rpc: (fn, a) => {
+      llam.push([fn, a]);
+      if (fn === "catalogo_geo") return [{ estado: "JALISCO", municipio: "GUADALAJARA", registros: 5 }, { estado: "JALISCO", municipio: "ZAPOPAN", registros: 5 }];
+      if (fn === "buscar_grupos") return [
+        { vgroupid: "G1", estados: "JALISCO", municipios: "GUADALAJARA", integrantes: 5, dias_promedio: 200, capital: 30000, disponible: true },
+        { vgroupid: "G2", estados: "JALISCO", municipios: "GUADALAJARA", integrantes: 5, dias_promedio: 150, capital: 27692, disponible: true },
+        { vgroupid: "G3", estados: "JALISCO", municipios: "ZAPOPAN", integrantes: 5, dias_promedio: 100, capital: 50000, disponible: true }];
+      return [];
+    }
+  });
   const c = cont();
   await (await import("../modulos/propuesta_ia/propuesta_ia.js")).default.montar(c, ctx);
   await esperar(5);
@@ -1096,17 +1225,21 @@ test("Propuesta IA: arma la propuesta desde el texto y corrige la escritura de l
 test("Grupos: estado completo o con liquidados y mapeo de buscar_grupos", async () => {
   const { estadoGrupo } = await import("../modulos/venta/grupos.js");
   const { mapearGrupo } = await import("../modulos/venta/cartera.js");
-  const g = mapearGrupo({ vgroupid: "G1", integrantes: 3, estados: "X", municipios: "Y", capital: 900, disponible: true,
-    integrantes_grupo: 5, no_vendibles: 2, completo: false, valor_pagare: 1500 });
+  const g = mapearGrupo({
+    vgroupid: "G1", integrantes: 3, estados: "X", municipios: "Y", capital: 900, disponible: true,
+    integrantes_grupo: 5, no_vendibles: 2, completo: false, valor_pagare: 1500
+  });
   assert.equal(g.noVendibles, 2); assert.equal(g.completo, false); assert.equal(g.valorPagare, 1500);
   assert.equal(estadoGrupo(g), "3 de 5 · 2 liquidados/cerrados");
   assert.equal(estadoGrupo(mapearGrupo({ vgroupid: "G2", integrantes: 4, capital: 1, disponible: true, integrantes_grupo: 4, no_vendibles: 0, completo: true })), "Completo");
 });
 
 test("Grupos: el desglose muestra activos con valor pagaré y los que no se venden", async () => {
-  const ctx = await ctxMontaje({ rpc: (fn) => (fn === "grupos_detalle" ? [
-    { vgroupid: "G1", vreference: "1-1", nombre: "ANA", estatus: "Activo", vendible: true, capital: 100, valor_pagare: 150, dias: 90, disponible: true, integrantes_grupo: 3, sin_registro: 1 },
-    { vgroupid: "G1", vreference: "1-2", nombre: "BETO", estatus: "Liquidado", vendible: false, capital: 0, valor_pagare: 120, dias: null, disponible: false, integrantes_grupo: 3, sin_registro: 1 }] : []) });
+  const ctx = await ctxMontaje({
+    rpc: (fn) => (fn === "grupos_detalle" ? [
+      { vgroupid: "G1", vreference: "1-1", nombre: "ANA", estatus: "Activo", vendible: true, capital: 100, valor_pagare: 150, dias: 90, disponible: true, integrantes_grupo: 3, sin_registro: 1 },
+      { vgroupid: "G1", vreference: "1-2", nombre: "BETO", estatus: "Liquidado", vendible: false, capital: 0, valor_pagare: 120, dias: null, disponible: false, integrantes_grupo: 3, sin_registro: 1 }] : [])
+  });
   const { verDesglose } = await import("../modulos/venta/grupos.js");
   let marcado = false;
   const p = verDesglose(ctx, "G1", { esta: () => marcado, poner: (on) => { marcado = on; }, bloqueado: false });
@@ -1130,9 +1263,11 @@ test("Grupos: el desglose muestra activos con valor pagaré y los que no se vend
 
 test("Base final: el grupo va entero y los liquidados salen con Vender = NO", async () => {
   const { armarLayout } = await import("../modulos/venta/layout.js");
-  const ctx = { rpc: async () => [
-    { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-1", vEstatCred: "Activo", Estatus: "Disponible", Vender: "SÍ", MotivoNoVender: "" } },
-    { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-2", vEstatCred: "Liquidado", Estatus: "Disponible", Vender: "NO", MotivoNoVender: "Liquidado — no se vende ni se cobra" } }] };
+  const ctx = {
+    rpc: async () => [
+      { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-1", vEstatCred: "Activo", Estatus: "Disponible", Vender: "SÍ", MotivoNoVender: "" } },
+      { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-2", vEstatCred: "Liquidado", Estatus: "Disponible", Vender: "NO", MotivoNoVender: "Liquidado — no se vende ni se cobra" } }]
+  };
   const r = await armarLayout(ctx, { id_propuesta: "VTA-0400", fecha: "2026-12-07T18:00:00Z", usuario: "x", comprador: "Y" });
   assert.ok(r.columnas.includes("Vender") && r.columnas.includes("MotivoNoVender"));
   assert.deepEqual(r.filas.map((f) => [f.vReference, f.Vender, f.vEstatCred]), [["1-1", "SÍ", "Activo"], ["1-2", "NO", "Liquidado"]]);
@@ -1140,12 +1275,22 @@ test("Base final: el grupo va entero y los liquidados salen con Vender = NO", as
 
 test("Base final comprador: sólo las columnas acordadas, saldos redondeados y fechas dd/mm/aaaa", async () => {
   const { armarLayout, COLUMNAS_COMPRADOR } = await import("../modulos/venta/layout.js");
-  const ctx = { rpc: async () => [
-    { tipo_cartera: "JyP", datos: { vReference: "64-2", vOpenned: "42538", nPendingK_x: 1, nPendingK: 10541.67, nTotBalance: 28656.3099, nAmount: "11,000",
-      nTAmount: 29903.28, nPaid: 1246.97, nDescuento: 1245.97, iDays: 3777, vFrecuencia: "Mensual", vAfiliado: "JYP ESTATAL EXITUS",
-      Municipio: "La Paz", "C.P": 56430, Estado: "MÉXICO", vEstatCred: "Activo", Expediente: "Con Expediente", Gestor: "NO DEBE SALIR" } },
-    { tipo_cartera: "Grupal", datos: { vReference: "GE1", vOpenned: "2026-02-13", vUltPago: "06/04/2026", nPendingK: 6666.66015625,
-      nTotBalance: 7877.06982421875, iPayments: 6, Diasatraso_hoy: 215, CP: "56644", Colonia: "Centro", vEstatCred: "Activo", Vender: "SÍ" } }] };
+  const ctx = {
+    rpc: async () => [
+      {
+        tipo_cartera: "JyP", datos: {
+          vReference: "64-2", vOpenned: "42538", nPendingK_x: 1, nPendingK: 10541.67, nTotBalance: 28656.3099, nAmount: "11,000",
+          nTAmount: 29903.28, nPaid: 1246.97, nDescuento: 1245.97, iDays: 3777, vFrecuencia: "Mensual", vAfiliado: "JYP ESTATAL EXITUS",
+          Municipio: "La Paz", "C.P": 56430, Estado: "MÉXICO", vEstatCred: "Activo", Expediente: "Con Expediente", Gestor: "NO DEBE SALIR"
+        }
+      },
+      {
+        tipo_cartera: "Grupal", datos: {
+          vReference: "GE1", vOpenned: "2026-02-13", vUltPago: "06/04/2026", nPendingK: 6666.66015625,
+          nTotBalance: 7877.06982421875, iPayments: 6, Diasatraso_hoy: 215, CP: "56644", Colonia: "Centro", vEstatCred: "Activo", Vender: "SÍ"
+        }
+      }]
+  };
   const r = await armarLayout(ctx, { id_propuesta: "VTA-0500", fecha: "2026-12-07T18:00:00Z", comprador: "Z" });
   assert.deepEqual(r.columnas, [...COLUMNAS_COMPRADOR, "Vender", "MotivoNoVender"]);
   assert.equal(r.columnas[0], "Venta");
@@ -1167,8 +1312,12 @@ test("Excel de créditos vendidos: encabezados en español y montos numéricos",
 });
 
 test("Control documental: créditos y pagarés a entregar y los que regresan", async () => {
-  const ctx = await ctxMontaje({ perfil: { rol: "gerente" }, rpc: (fn) => (fn === "cd_bandeja" ? [{ folio: "VTA-0500", estatus: "por_revisar", tipo: "Grupal",
-    capital: 1, partidas: 6, grupos: 1, exp_pendientes: 6, exp_existen: 0, exp_no_existen: 0, pag_pendientes: 6, alertas: 0, entregar: 4, regresar: 2, sin_registro: 1 }] : []) });
+  const ctx = await ctxMontaje({
+    perfil: { rol: "gerente" }, rpc: (fn) => (fn === "cd_bandeja" ? [{
+      folio: "VTA-0500", estatus: "por_revisar", tipo: "Grupal",
+      capital: 1, partidas: 6, grupos: 1, exp_pendientes: 6, exp_existen: 0, exp_no_existen: 0, pag_pendientes: 6, alertas: 0, entregar: 4, regresar: 2, sin_registro: 1
+    }] : [])
+  });
   const c = cont();
   await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
   await esperar(5);
