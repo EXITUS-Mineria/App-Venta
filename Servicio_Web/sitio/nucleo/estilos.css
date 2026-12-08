@@ -350,5 +350,11 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .grupo-estado.ok { color: #1F6B3A; border-color: #BFE3CC; background: #F1FAF4; }
 .grupo-estado.incompleto { color: #9A5B00; border-color: #F0D29A; background: #FFF8EA; font-weight: 600; }
 .grupo-detalle .tabla { margin: 6px 0; font-size: .86rem; }
-.grupo-detalle tr.no-vender td { color: var(--texto-2); text-decoration: line-through; }
+.grupo-detalle tr.no-vender td { color: #9AA0A6; background: #F3F4F5; user-select: none; cursor: not-allowed; }
+.grupo-detalle tr.no-vender input { cursor: not-allowed; opacity: .45; }
+.grupo-detalle tr.sin-registro td { font-style: italic; }
+.grupo-detalle .grupo-casilla { margin: 0; }
+.grupo-detalle .integ-estatus { border-radius: 999px; padding: 0 8px; font-size: .8rem; white-space: nowrap; }
+.grupo-detalle .integ-estatus.ok { color: #1F6B3A; background: #F1FAF4; border: 1px solid #BFE3CC; }
+.grupo-detalle .integ-estatus.no { color: #80868B; background: #ECEDEF; border: 1px solid #DADCE0; }
 .grupo-detalle tfoot td { font-weight: 700; }

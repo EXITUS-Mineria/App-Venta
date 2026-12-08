@@ -1108,13 +1108,22 @@ test("Grupos: el desglose muestra activos con valor pagaré y los que no se vend
     { vgroupid: "G1", vreference: "1-1", nombre: "ANA", estatus: "Activo", vendible: true, capital: 100, valor_pagare: 150, dias: 90, disponible: true, integrantes_grupo: 3, sin_registro: 1 },
     { vgroupid: "G1", vreference: "1-2", nombre: "BETO", estatus: "Liquidado", vendible: false, capital: 0, valor_pagare: 120, dias: null, disponible: false, integrantes_grupo: 3, sin_registro: 1 }] : []) });
   const { verDesglose } = await import("../modulos/venta/grupos.js");
-  const p = verDesglose(ctx, "G1");
+  let marcado = false;
+  const p = verDesglose(ctx, "G1", { esta: () => marcado, poner: (on) => { marcado = on; }, bloqueado: false });
   await esperar(5);
   const v = document.querySelector(".velo");
   assert.ok(v.textContent.includes("1 de 3 activos"));
   assert.ok(v.textContent.includes("Liquidado · no se vende"));
-  assert.ok(v.textContent.includes("1 integrante más no viene en la base"));
-  assert.equal(v.querySelectorAll("tr.no-vender").length, 1);
+  assert.ok(v.textContent.includes("1 integrante no viene en la base"));
+  // liquidado + sin registro: en gris y sin poder seleccionarse
+  const grises = v.querySelectorAll("tr.no-vender");
+  assert.equal(grises.length, 2);
+  grises.forEach((tr) => assert.equal(tr.querySelector("input").disabled, true));
+  // activo: casilla habilitada que marca el grupo en la tabla
+  const activa = v.querySelector("tr.si-vender input");
+  assert.equal(activa.disabled, false);
+  activa.checked = true; activa.dispatchEvent(new window.Event("change"));
+  assert.equal(marcado, true);
   v.querySelector("footer button").click();
   await p;
 });
@@ -1122,11 +1131,29 @@ test("Grupos: el desglose muestra activos con valor pagaré y los que no se vend
 test("Base final: el grupo va entero y los liquidados salen con Vender = NO", async () => {
   const { armarLayout } = await import("../modulos/venta/layout.js");
   const ctx = { rpc: async () => [
-    { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-1", Estatus: "Disponible", Vender: "SÍ", MotivoNoVender: "" } },
+    { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-1", vEstatCred: "Activo", Estatus: "Disponible", Vender: "SÍ", MotivoNoVender: "" } },
     { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-2", vEstatCred: "Liquidado", Estatus: "Disponible", Vender: "NO", MotivoNoVender: "Liquidado — no se vende ni se cobra" } }] };
   const r = await armarLayout(ctx, { id_propuesta: "VTA-0400", fecha: "2026-12-07T18:00:00Z", usuario: "x", comprador: "Y" });
   assert.ok(r.columnas.includes("Vender") && r.columnas.includes("MotivoNoVender"));
-  assert.deepEqual(r.filas.map((f) => [f.vReference, f.Vender, f.Estatus]), [["1-1", "SÍ", "Propuesta/Venta"], ["1-2", "NO", "Liquidado"]]);
+  assert.deepEqual(r.filas.map((f) => [f.vReference, f.Vender, f.vEstatCred]), [["1-1", "SÍ", "Activo"], ["1-2", "NO", "Liquidado"]]);
+});
+
+test("Base final comprador: sólo las columnas acordadas, saldos redondeados y fechas dd/mm/aaaa", async () => {
+  const { armarLayout, COLUMNAS_COMPRADOR } = await import("../modulos/venta/layout.js");
+  const ctx = { rpc: async () => [
+    { tipo_cartera: "JyP", datos: { vReference: "64-2", vOpenned: "42538", nPendingK_x: 1, nPendingK: 10541.67, nTotBalance: 28656.3099, nAmount: "11,000",
+      nTAmount: 29903.28, nPaid: 1246.97, nDescuento: 1245.97, iDays: 3777, vFrecuencia: "Mensual", vAfiliado: "JYP ESTATAL EXITUS",
+      Municipio: "La Paz", "C.P": 56430, Estado: "MÉXICO", vEstatCred: "Activo", Expediente: "Con Expediente", Gestor: "NO DEBE SALIR" } },
+    { tipo_cartera: "Grupal", datos: { vReference: "GE1", vOpenned: "2026-02-13", vUltPago: "06/04/2026", nPendingK: 6666.66015625,
+      nTotBalance: 7877.06982421875, iPayments: 6, Diasatraso_hoy: 215, CP: "56644", Colonia: "Centro", vEstatCred: "Activo", Vender: "SÍ" } }] };
+  const r = await armarLayout(ctx, { id_propuesta: "VTA-0500", fecha: "2026-12-07T18:00:00Z", comprador: "Z" });
+  assert.deepEqual(r.columnas, [...COLUMNAS_COMPRADOR, "Vender", "MotivoNoVender"]);
+  assert.equal(r.columnas[0], "Venta");
+  const [j, g] = r.filas;
+  assert.equal(j.Venta, "VTA-0500"); assert.equal(j.vOpenned, "17/06/2016"); assert.equal(j.nPendingK, 10541.67);
+  assert.equal(j.nTotBalance, 28656.31); assert.equal(j.nAmount, 11000); assert.equal(j["C.P"], 56430); assert.ok(!("Gestor" in j));
+  assert.equal(g.nPendingK, 6666.66); assert.equal(g.nTotBalance, 7877.07); assert.equal(g.iDays, 215);
+  assert.equal(g["C.P"], "56644"); assert.equal(g.vOpenned, "13/02/2026"); assert.equal(g.vUltPago, "06/04/2026");
 });
 
 test("Excel de créditos vendidos: encabezados en español y montos numéricos", async () => {

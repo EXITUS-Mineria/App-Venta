@@ -148,7 +148,10 @@ export default {
       ],
       Grupal: [
         { clave: "id", titulo: "vGroupId" }, { clave: "integrantes", titulo: "Activos", num: true },
-        { clave: "completo", titulo: "Grupo", formato: (_, f) => celdaGrupo(ctx, f) },
+        { clave: "completo", titulo: "Grupo", formato: (_, f) => celdaGrupo(ctx, f, {
+          esta: () => est.seleccion.has(f.key), bloqueado: !f.disponible,
+          poner: (on) => { if (on) est.seleccion.add(f.key); else est.seleccion.delete(f.key); t.redibujar(); actualizarKpis(); },
+        }) },
         { clave: "estado", titulo: "Estados" }, { clave: "municipio", titulo: "Municipios" },
         { clave: "colonia", titulo: "Colonias" },
         { clave: "mora", titulo: "Mora prom.", num: true, formato: (v) => dias(v) },
