@@ -1,7 +1,10 @@
-=== 07/12/2026 12:59:59.03 actualizar copia local (main) === 
-Actualizaciones
+=== 04/12/2026 14:41:13.42 actualizar copia local (main) === 
+cambios-documentar-actualizacion
 ?? ACTUALIZAR_LOCAL.bat
 No local changes to save
+From https://github.com/EXITUS-Mineria/App-Venta
+ - [deleted]         (none)     -> origin/cambios-documentar-actualizacion
+   95eb137..b3504ef  main       -> origin/main
 Switched to and reset branch 'main'
 branch 'main' set up to track 'origin/main'.
 Your branch is up to date with 'origin/main'.
