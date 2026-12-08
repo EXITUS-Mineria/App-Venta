@@ -54,6 +54,63 @@ export default {
         try { const n = await descargarCuentasRevision(ctx, actual); toast(`${numero(n)} cuentas descargadas.`, "bien"); }
         catch (e) { toast(e.message, "mal"); }
       } }, "⬇ Cuentas");
+
+        // ---- nuevo botón: descargar pending ventas ----
+        const btnDescargarPending = h("button", { class: "btn btn-secundario", disabled: true, title: "Descargar ventas pendientes de aprobación",
+          onclick: async () => {
+            if (propuestas.length === 0) { toast("No hay propuestas pendientes.", "advertencia"); return; }
+            let tipo = "3";
+            const menu = document.createElement("select");
+            menu.innerHTML = `
+              <option value="1">JyP</option>
+              <option value="2">Grupal</option>
+              <option value="3" selected>Todo</option>
+            `;
+            if (!(await confirmar("¿Qué ventas desea descargar?", menu))) return;
+            tipo = menu.value;
+            let filtradas = [...propuestas]; // copia
+
+            // Aplicar filtro "Sólo mías" si hay usuario actual
+            if (ctx.usuario && ctx.usuario.trim()) {
+              const soloMias = filtradas.filter((p) => String(p.usuario).trim() === String(ctx.usuario).trim());
+              if (soloMias.length > 0) filtradas = soloMias;
+              else { toast("No hay propuestas de este usuario.", "advertencia"); return; }
+            }
+
+            // Filtrar por tipo de cartera según la opción
+            if (tipo === "1") { // JyP solo
+              filtradas = filtradas.filter((p) => String(p.tipo_venta || "").trim().toUpperCase() === "JYP");
+            } else if (tipo === "2") { // Grupal solo
+              filtradas = filtradas.filter((p) => String(p.tipo_venta || "").trim().toUpperCase() === "GRUPAL");
+            } else if (tipo === "3") { // Ambos - ya filtradas arriba por usuario, mantener todas
+              // nothing extra - filtradas ya tiene las propuestas pending (con filtro solo mías si aplica)
+            } else {
+              toast("Opción no válida. Use 1=JyP, 2=Grupal, 3=Ambos.", "error");
+              return;
+            }
+
+            if (filtradas.length === 0) { toast("No hay filas para el tipo seleccionado.", "advertencia"); return; }
+
+            const cuentas = [];
+            for (const p of filtradas) {
+              const filas = await ctx.rpc("creditos_propuesta", { p_id: p.id_propuesta });
+              cuentas.push(...filas.map((f) => ({
+                IdPropuesta: p.id_propuesta,
+                Comprador: p.comprador || "",
+                TipoCartera: f.tipo,
+                vReference: f.vreference,
+                vGroupId: f.vgroupid || "",
+                Capital: f.capital,
+              })));
+            }
+
+            if (!cuentas.length) { toast("No hay cuentas para descargar.", "advertencia"); return; }
+
+            const cols = ["IdPropuesta", "Comprador", "TipoCartera", "vReference", "vGroupId", "Capital"];
+            const nombre = `cuentas_revision_pendientes_${new Date().toISOString().slice(0,10).replace(/-/g,"")}.csv`;
+            ctx.ui.descargarCSV(nombre, cols, cuentas);
+            toast(`${numero(cuentas.length)} cuentas descargadas.`, "bien");
+          } }, "⬇ Pendientes");
     const cajaFinal = h("span", { style: { display: "contents" } });
     const tDet = tabla([
       { clave: "tipo", titulo: "Cartera" },
@@ -78,7 +135,8 @@ export default {
         h("div", { class: "fila", style: { marginBottom: "8px" } },
           h("h3", { style: { margin: 0 } }, "Por revisar"), lblPend,
           h("button", { class: "btn btn-secundario btn-chico", style: { flex: "0 0 auto" }, onclick: () => cargar() }, "⟳")),
-        tLista.el),
+        tLista.el,
+        h("div", { style: { marginTop: "8px", display: "flex" } }, btnDescargarPending)),
       h("div", { class: "rev-det" },
         h("div", { class: "tarjeta" },
           h("div", { class: "fila", style: { flexWrap: "wrap" } },
@@ -99,6 +157,7 @@ export default {
       if (error) { toast(error.message, "mal"); return; }
       propuestas = data.map((p) => ({ ...p, capital: Number(p.capital) }));
       tLista.setFilas(propuestas);
+      btnDescargarPending.disabled = propuestas.length === 0;
       lblPend.textContent = `${numero(propuestas.length)} pendientes`;
       if (actual) {
         const sigue = propuestas.find((p) => p.id_propuesta === actual.id_propuesta);
