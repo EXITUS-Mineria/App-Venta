@@ -98,7 +98,11 @@ export function cargarCSS(url) {
 }
 
 function celdaCSV(v) {
-  const s = v === null || v === undefined ? "" : String(v);
+  let s = v === null || v === undefined ? "" : String(v);
+  // CSV/formula injection (CWE-1236): una celda de texto que empieza con =, +, -, @, tab o CR
+  // se interpreta como fórmula en Excel/Sheets. La comilla simple inicial la fuerza a texto.
+  // Sólo aplica a strings: un número negativo legítimo debe seguir siendo número.
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
