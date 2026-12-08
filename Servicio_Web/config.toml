@@ -1,0 +1,6 @@
+[api]
+  url = "https://vwlfxkaxiduvolbvdmmg.supabase.co"
+  anon_key = "sb_publishable_auvUXkT6QWRaD3kLV7Wiow_ijrRmPeo"
+
+[database]
+  schema = "public"
