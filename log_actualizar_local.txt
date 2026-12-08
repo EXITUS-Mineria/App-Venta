@@ -9,9 +9,9 @@ Switched to and reset branch 'main'
 branch 'main' set up to track 'origin/main'.
 Your branch is up to date with 'origin/main'.
 branch 'main' set up to track 'origin/main'.
-b3504ef Merge pull request #22 from EXITUS-Mineria/Cambios
-f52eb3c Propuesta IA: se pide escribiendo y corrige estados y municipios
-5af870b Merge pull request #21 from EXITUS-Mineria/cambios-documentar-actualizacion
+7f765c0 Merge pull request #24 from EXITUS-Mineria/Cambios
+610a7bc Vigencia 5 días, grupos con liquidados, base final marcada, perfil Gerente de venta
+607e642 Merge pull request #23 from EXITUS-Mineria/Cambios
 ## main...origin/main
 ?? ACTUALIZAR_LOCAL.bat
 OK 

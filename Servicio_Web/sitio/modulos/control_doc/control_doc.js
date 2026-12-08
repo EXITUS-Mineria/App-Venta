@@ -33,7 +33,9 @@ export default {
     let pestana = "bandeja";
     const tabs = h("div", { class: "segmentado pestanas", role: "tablist" });
     const cuerpo = h("div");
-    const pintarTabs = () => tabs.replaceChildren(...[["bandeja", "Ventas por revisar"], ["bases", "Subir bases"], ["control", "Mi control"]]
+    // el Gerente de venta no sube bases
+    const pestanas = [["bandeja", "Ventas por revisar"], ...(ctx.perfil.rol === "gerente" ? [] : [["bases", "Subir bases"]]), ["control", "Mi control"]];
+    const pintarTabs = () => tabs.replaceChildren(...pestanas
       .map(([k, t]) => h("button", { class: pestana === k ? "activo" : "", role: "tab", onclick: () => { pestana = k; pintarTabs(); mostrar(); } }, t)));
     const mostrar = () => (pestana === "bandeja" ? bandeja(ctx, cuerpo, puede) : pestana === "bases" ? subirBases(ctx, cuerpo, puede) : miControl(ctx, cuerpo, puede));
     cont.append(h("div", { class: "cd" }, tabs, cuerpo));
@@ -42,13 +44,22 @@ export default {
   },
 };
 
+/** Créditos y pagarés que se entregan al comprador y los que regresan a Control documental (liquidados / cerrados). */
+function entregaTexto(h, numero, f, largo = false) {
+  const ent = Number(f.entregar) || 0, reg = Number(f.regresar) || 0, sin = Number(f.sin_registro) || 0;
+  if (!largo) return h("span", {}, `${numero(ent)} entregar`, reg || sin ? h("div", { class: "cd-regresar" }, `↩ ${numero(reg + sin)} regresan`) : null);
+  return h("span", {}, h("b", {}, `Se entregan ${numero(ent)} créditos y ${numero(ent)} pagarés al comprador.`),
+    reg || sin ? ` Regresan a Control documental ${numero(reg + sin)} pagarés de integrantes liquidados o cerrados` +
+      (sin ? ` (${numero(sin)} no vienen en la base; búscalos por grupo)` : "") + "." : " No hay integrantes liquidados ni cerrados.");
+}
+
 const pill = (h, s) => h("span", { class: `cd-pill ${(ESTATUS[s] || [])[1] || ""}` }, (ESTATUS[s] || [s])[0]);
 
 async function bandeja(ctx, cuerpo, puede) {
   const { h, tabla, kpi, dinero, numero, fecha, toast, pedirTexto } = ctx.ui;
   const todas = h("input", { type: "checkbox", onchange: () => cargar() });
   const kP = kpi("Por revisar"), kR = kpi("En revisión"), kS = kpi("Solicitados"), kV = kpi("Vencidas");
-  const celda = h("td", { colSpan: 8 });
+  const celda = h("td", { colSpan: 9 });
   const filaDet = h("tr", { class: "cd-det" }, celda);
   let filas = [], abierto = null;
   const plazo = (f) => {
@@ -62,6 +73,7 @@ async function bandeja(ctx, cuerpo, puede) {
     { clave: "estatus", titulo: "Estatus", formato: (v) => pill(h, v) },
     { clave: "tipo", titulo: "Tipo" },
     { clave: "partidas", titulo: "Créditos", num: true, formato: (v, f) => `${numero(v)}${f.grupos ? ` · ${numero(f.grupos)} gpos` : ""}` },
+    { clave: "entregar", titulo: "Créditos y pagarés", formato: (v, f) => entregaTexto(h, numero, f) },
     { clave: "exp_pendientes", titulo: "Expedientes", formato: (v, f) => (f.partidas ? `${numero(f.exp_existen)} existen · ${numero(f.exp_no_existen)} no · ${numero(v)} pend.` : "Sin base final") },
     { clave: "alertas", titulo: "Alertas", num: true, formato: (v) => (v ? h("b", { class: "cd-venc" }, `⚠ ${numero(v)}`) : "—") },
     { clave: "limite", titulo: "Entrega", formato: (v, f) => plazo(f) },
@@ -127,6 +139,7 @@ async function bandeja(ctx, cuerpo, puede) {
       cuerpoP.replaceChildren(...lista.map((p) => h("tr", { class: p.alerta ? "cd-alerta" : "" },
         editable ? h("td", {}, h("input", { type: "checkbox", checked: sel.has(p.id), onchange: (e) => (e.target.checked ? sel.add(p.id) : sel.delete(p.id)) })) : null,
         h("td", {}, p.tipo || ""), h("td", {}, p.vgroupid || "—"), h("td", {}, h("b", {}, p.vreference)), h("td", {}, p.nombre || ""),
+        h("td", {}, p.entrega === "regresar" ? h("span", { class: "cd-regresar", title: "Integrante liquidado o cerrado: no se vende; su pagaré regresa a Control documental" }, "↩ Regresa a CD") : h("span", { class: "cd-ok" }, "Entregar")),
         h("td", { class: "num" }, dinero(p.capital)), h("td", {}, p.expediente_base || "—"),
         h("td", {}, p.alerta ? h("span", { class: "cd-venc" }, `⚠ ${p.alerta}`) : h("span", { class: "cd-ok" }, "OK")),
         h("td", {}, selCampo(p, "expediente")), h("td", {}, selCampo(p, "pagare")),
@@ -174,13 +187,14 @@ async function bandeja(ctx, cuerpo, puede) {
         h("span", { class: "fila", style: { gap: "6px", flex: "0 0 auto" } },
           h("button", { class: "btn btn-secundario btn-chico", onclick: () => bajarBase(f, partidas) }, "Base final (CSV)"),
           h("button", { class: "btn btn-secundario btn-chico", onclick: () => layout(f) }, "Layout solicitud de expedientes"))),
+      h("div", { class: "cd-entrega" }, entregaTexto(h, numero, f, true)),
       alertas ? h("div", { class: "cd-aviso" }, `⚠ ${numero(alertas)} crédito(s) aparecen en otra venta, en otra propuesta o en tu control. Revísalos antes de pedir los expedientes.`) : null,
       partidas.length ? null : h("div", { class: "cd-aviso" }, "Esta venta todavía no tiene la base final cargada en el sistema."),
       masivo,
       h("label", { class: "nota" }, soloAlertas, " Ver sólo alertas y faltantes"),
       h("div", { class: "tabla-caja cd-partidas" }, h("table", { class: "tabla" },
         h("thead", {}, h("tr", {}, editable ? h("th", {}, h("input", { type: "checkbox", title: "Todas", onchange: (e) => { partidas.forEach((p) => (e.target.checked ? sel.add(p.id) : sel.delete(p.id))); pintarPartidas(); } })) : null,
-          ...["Tipo", "Grupo", "vReference", "Cliente", "Capital", "Exp. base", "Revisión venta anterior", "Expediente", "Pagaré", "Comentario"].map((x) => h("th", {}, x)))),
+          ...["Tipo", "Grupo", "vReference", "Cliente", "Entrega", "Capital", "Exp. base", "Revisión venta anterior", "Expediente", "Pagaré", "Comentario"].map((x) => h("th", {}, x)))),
         cuerpoP)),
       h("div", { class: "cd-confirmar" },
         h("label", {}, h("span", { class: "etiqueta" }, "Fecha de entrega de expedientes"), fEntrega),
@@ -191,9 +205,9 @@ async function bandeja(ctx, cuerpo, puede) {
   }
 
   function bajarBase(f, partidas) {
-    const cols = ["Folio", "Tipo", "vGroupId", "vReference", "Cliente", "Capital", "Expediente base", "Revision venta anterior", "Expediente", "Pagare", "Comentario"];
+    const cols = ["Folio", "Tipo", "vGroupId", "vReference", "Cliente", "Entrega", "Capital", "Expediente base", "Revision venta anterior", "Expediente", "Pagare", "Comentario"];
     ctx.ui.descargarCSV(`${f.folio}_base_final_control_documental.csv`, cols, partidas.map((p) => ({ Folio: f.folio, Tipo: p.tipo, vGroupId: p.vgroupid || "",
-      vReference: p.vreference, Cliente: p.nombre || "", Capital: p.capital, "Expediente base": p.expediente_base || "", "Revision venta anterior": p.alerta || "OK",
+      vReference: p.vreference, Cliente: p.nombre || "", Entrega: p.entrega === "regresar" ? "Regresa a Control documental (liquidado/cerrado)" : "Entregar al comprador", Capital: p.capital, "Expediente base": p.expediente_base || "", "Revision venta anterior": p.alerta || "OK",
       Expediente: VALOR[p.expediente], Pagare: VALOR[p.pagare], Comentario: p.comentario || "" })));
   }
   async function layout(f) {

@@ -246,7 +246,7 @@ export default {
         if (f.id_propuesta && (clave === "propuesta_url" || clave === "base_final")) {
           const esBase = clave === "base_final";
           return h("button", { class: `btn ${esBase ? "btn-marca" : "btn-primario"}`, style: { width: "100%" },
-            title: esBase ? `${f.folio}_BaseFinal.csv · layout Funnel con todas las columnas` : `${f.folio}_Propuesta.csv · un renglón por crédito`,
+            title: esBase ? `${f.folio}_BaseFinal.csv · base para el comprador con saldos actuales` : `${f.folio}_Propuesta.csv · un renglón por crédito`,
             onclick: () => generar(esBase) }, esBase ? "⬇ Generar base final" : "⬇ Generar propuesta (CSV)");
         }
         const v = f[clave] ?? "";

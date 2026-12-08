@@ -192,7 +192,7 @@ export default {
       const baseOk = puedeBaseFinal(p);
       const btnBase = h("button", { class: "btn btn-marca", disabled: !baseOk || !partidas.length,
         title: baseOk ? "Layout para Funnel (Latin-1) con todas las columnas de la base" : "Disponible cuando la venta esté aprobada",
-        onclick: () => baseFinal(p) }, "⬇ Base final (Funnel)");
+        onclick: () => baseFinal(p) }, "⬇ Base final (comprador)");
 
       det.replaceChildren(...[
         h("div", { class: "bit-det-enc" },

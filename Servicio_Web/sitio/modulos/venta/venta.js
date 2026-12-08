@@ -1,6 +1,7 @@
 // ============================================================
 // MÓDULO: Armar propuesta de venta (JyP / Grupal / Dual)
 // ============================================================
+import { celdaGrupo } from "./grupos.js";
 import { avisoVigencia, textoAlApartar, TEXTO_VIGENCIA } from "./vigencia.js";
 import { sugerir, terminos, mapearJyP, mapearGrupo, aCandidato, rangoObjetivo } from "./cartera.js";
 
@@ -146,11 +147,16 @@ export default {
         { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
       ],
       Grupal: [
-        { clave: "id", titulo: "vGroupId" }, { clave: "integrantes", titulo: "Integrantes", num: true },
+        { clave: "id", titulo: "vGroupId" }, { clave: "integrantes", titulo: "Activos", num: true },
+        { clave: "completo", titulo: "Grupo", formato: (_, f) => celdaGrupo(ctx, f, {
+          esta: () => est.seleccion.has(f.key), bloqueado: !f.disponible,
+          poner: (on) => { if (on) est.seleccion.add(f.key); else est.seleccion.delete(f.key); t.redibujar(); actualizarKpis(); },
+        }) },
         { clave: "estado", titulo: "Estados" }, { clave: "municipio", titulo: "Municipios" },
         { clave: "colonia", titulo: "Colonias" },
         { clave: "mora", titulo: "Mora prom.", num: true, formato: (v) => dias(v) },
         { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
+        { clave: "valorPagare", titulo: "Valor pagaré", num: true, formato: (v) => (v === null ? "" : dinero(v)) },
         { clave: "estatus", titulo: "Estatus" },
       ],
     };

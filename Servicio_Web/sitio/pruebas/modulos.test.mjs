@@ -994,12 +994,12 @@ test("Sincronización de pagos: detecta columnas de fecha y monto de lpagos", as
   assert.throws(() => elegirColumnas([{ column_name: "Referencia", data_type: "VARCHAR" }]), /Ref Pag/);
 });
 
-test("Venta y Propuesta IA avisan la vigencia de 3 días naturales del apartado", async () => {
+test("Venta y Propuesta IA avisan la vigencia de 5 días naturales del apartado", async () => {
   const { TEXTO_VIGENCIA, avisoVigencia, VIGENCIA_DIAS } = await import("../modulos/venta/vigencia.js");
-  assert.equal(VIGENCIA_DIAS, 3);
-  assert.ok(TEXTO_VIGENCIA.includes("3 días naturales") && TEXTO_VIGENCIA.includes("disponibles para vender"));
+  assert.equal(VIGENCIA_DIAS, 5);
+  assert.ok(TEXTO_VIGENCIA.includes("5 días naturales") && TEXTO_VIGENCIA.includes("disponibles para vender"));
   const ctx = await ctxMontaje({ rpc: () => [] });
-  assert.ok(avisoVigencia(ctx.ui.h).textContent.includes("3 días naturales"));
+  assert.ok(avisoVigencia(ctx.ui.h).textContent.includes("5 días naturales"));
   const c = cont();
   await (await import("../modulos/propuesta_ia/propuesta_ia.js")).default.montar(c, ctx);
   await esperar(5);
@@ -1089,5 +1089,90 @@ test("Propuesta IA: arma la propuesta desde el texto y corrige la escritura de l
   assert.ok(c.textContent.includes("Capital a armar"));
   assert.equal(c.querySelectorAll("tbody tr").length, 2, "G1 + G2 = 57,692 (Zapopan no entra)");
   assert.equal(c.querySelector("input[placeholder^='Nombre del comprador']").value, "Juan Pérez");
+  c.remove();
+});
+
+// ---------- Grupos con liquidados / cerrados, base final, gerente ----------
+test("Grupos: estado completo o con liquidados y mapeo de buscar_grupos", async () => {
+  const { estadoGrupo } = await import("../modulos/venta/grupos.js");
+  const { mapearGrupo } = await import("../modulos/venta/cartera.js");
+  const g = mapearGrupo({ vgroupid: "G1", integrantes: 3, estados: "X", municipios: "Y", capital: 900, disponible: true,
+    integrantes_grupo: 5, no_vendibles: 2, completo: false, valor_pagare: 1500 });
+  assert.equal(g.noVendibles, 2); assert.equal(g.completo, false); assert.equal(g.valorPagare, 1500);
+  assert.equal(estadoGrupo(g), "3 de 5 · 2 liquidados/cerrados");
+  assert.equal(estadoGrupo(mapearGrupo({ vgroupid: "G2", integrantes: 4, capital: 1, disponible: true, integrantes_grupo: 4, no_vendibles: 0, completo: true })), "Completo");
+});
+
+test("Grupos: el desglose muestra activos con valor pagaré y los que no se venden", async () => {
+  const ctx = await ctxMontaje({ rpc: (fn) => (fn === "grupos_detalle" ? [
+    { vgroupid: "G1", vreference: "1-1", nombre: "ANA", estatus: "Activo", vendible: true, capital: 100, valor_pagare: 150, dias: 90, disponible: true, integrantes_grupo: 3, sin_registro: 1 },
+    { vgroupid: "G1", vreference: "1-2", nombre: "BETO", estatus: "Liquidado", vendible: false, capital: 0, valor_pagare: 120, dias: null, disponible: false, integrantes_grupo: 3, sin_registro: 1 }] : []) });
+  const { verDesglose } = await import("../modulos/venta/grupos.js");
+  let marcado = false;
+  const p = verDesglose(ctx, "G1", { esta: () => marcado, poner: (on) => { marcado = on; }, bloqueado: false });
+  await esperar(5);
+  const v = document.querySelector(".velo");
+  assert.ok(v.textContent.includes("1 de 3 activos"));
+  assert.ok(v.textContent.includes("Liquidado · no se vende"));
+  assert.ok(v.textContent.includes("1 integrante no viene en la base"));
+  // liquidado + sin registro: en gris y sin poder seleccionarse
+  const grises = v.querySelectorAll("tr.no-vender");
+  assert.equal(grises.length, 2);
+  grises.forEach((tr) => assert.equal(tr.querySelector("input").disabled, true));
+  // activo: casilla habilitada que marca el grupo en la tabla
+  const activa = v.querySelector("tr.si-vender input");
+  assert.equal(activa.disabled, false);
+  activa.checked = true; activa.dispatchEvent(new window.Event("change"));
+  assert.equal(marcado, true);
+  v.querySelector("footer button").click();
+  await p;
+});
+
+test("Base final: el grupo va entero y los liquidados salen con Vender = NO", async () => {
+  const { armarLayout } = await import("../modulos/venta/layout.js");
+  const ctx = { rpc: async () => [
+    { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-1", vEstatCred: "Activo", Estatus: "Disponible", Vender: "SÍ", MotivoNoVender: "" } },
+    { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-2", vEstatCred: "Liquidado", Estatus: "Disponible", Vender: "NO", MotivoNoVender: "Liquidado — no se vende ni se cobra" } }] };
+  const r = await armarLayout(ctx, { id_propuesta: "VTA-0400", fecha: "2026-12-07T18:00:00Z", usuario: "x", comprador: "Y" });
+  assert.ok(r.columnas.includes("Vender") && r.columnas.includes("MotivoNoVender"));
+  assert.deepEqual(r.filas.map((f) => [f.vReference, f.Vender, f.vEstatCred]), [["1-1", "SÍ", "Activo"], ["1-2", "NO", "Liquidado"]]);
+});
+
+test("Base final comprador: sólo las columnas acordadas, saldos redondeados y fechas dd/mm/aaaa", async () => {
+  const { armarLayout, COLUMNAS_COMPRADOR } = await import("../modulos/venta/layout.js");
+  const ctx = { rpc: async () => [
+    { tipo_cartera: "JyP", datos: { vReference: "64-2", vOpenned: "42538", nPendingK_x: 1, nPendingK: 10541.67, nTotBalance: 28656.3099, nAmount: "11,000",
+      nTAmount: 29903.28, nPaid: 1246.97, nDescuento: 1245.97, iDays: 3777, vFrecuencia: "Mensual", vAfiliado: "JYP ESTATAL EXITUS",
+      Municipio: "La Paz", "C.P": 56430, Estado: "MÉXICO", vEstatCred: "Activo", Expediente: "Con Expediente", Gestor: "NO DEBE SALIR" } },
+    { tipo_cartera: "Grupal", datos: { vReference: "GE1", vOpenned: "2026-02-13", vUltPago: "06/04/2026", nPendingK: 6666.66015625,
+      nTotBalance: 7877.06982421875, iPayments: 6, Diasatraso_hoy: 215, CP: "56644", Colonia: "Centro", vEstatCred: "Activo", Vender: "SÍ" } }] };
+  const r = await armarLayout(ctx, { id_propuesta: "VTA-0500", fecha: "2026-12-07T18:00:00Z", comprador: "Z" });
+  assert.deepEqual(r.columnas, [...COLUMNAS_COMPRADOR, "Vender", "MotivoNoVender"]);
+  assert.equal(r.columnas[0], "Venta");
+  const [j, g] = r.filas;
+  assert.equal(j.Venta, "VTA-0500"); assert.equal(j.vOpenned, "17/06/2016"); assert.equal(j.nPendingK, 10541.67);
+  assert.equal(j.nTotBalance, 28656.31); assert.equal(j.nAmount, 11000); assert.equal(j["C.P"], 56430); assert.ok(!("Gestor" in j));
+  assert.equal(g.nPendingK, 6666.66); assert.equal(g.nTotBalance, 7877.07); assert.equal(g.iDays, 215);
+  assert.equal(g["C.P"], "56644"); assert.equal(g.vOpenned, "13/02/2026"); assert.equal(g.vUltPago, "06/04/2026");
+});
+
+test("Excel de créditos vendidos: encabezados en español y montos numéricos", async () => {
+  const { filasExcel, descargarVendidos } = await import("../modulos/dashboard/vendidos_excel.js");
+  const f = filasExcel([{ folio: "VTA-1", vreference: "1-1", capital: "100.5", monto_venta: null, tipo: "JyP" }])[0];
+  assert.equal(f["Folio venta"], "VTA-1"); assert.equal(f["Capital crédito"], 100.5); assert.equal(f["Monto venta"], null);
+  let escrito = null;
+  const XLSX = { utils: { json_to_sheet: (x) => ({ x }), book_new: () => ({ h: [] }), book_append_sheet: (l, h) => l.h.push(h) }, writeFile: (l, n) => { escrito = [l, n]; } };
+  const n = await descargarVendidos({ rpc: async () => [{ folio: "VTA-1" }, { folio: "VTA-2" }] }, async () => XLSX);
+  assert.equal(n, 2); assert.match(escrito[1], /^Creditos_vendidos_\d{4}-\d{2}-\d{2}\.xlsx$/);
+});
+
+test("Control documental: créditos y pagarés a entregar y los que regresan", async () => {
+  const ctx = await ctxMontaje({ perfil: { rol: "gerente" }, rpc: (fn) => (fn === "cd_bandeja" ? [{ folio: "VTA-0500", estatus: "por_revisar", tipo: "Grupal",
+    capital: 1, partidas: 6, grupos: 1, exp_pendientes: 6, exp_existen: 0, exp_no_existen: 0, pag_pendientes: 6, alertas: 0, entregar: 4, regresar: 2, sin_registro: 1 }] : []) });
+  const c = cont();
+  await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
+  await esperar(5);
+  assert.ok(!c.textContent.includes("Subir bases"), "el gerente no sube bases");
+  assert.ok(fila(c, "VTA-0500").textContent.includes("4 entregar") && fila(c, "VTA-0500").textContent.includes("3 regresan"));
   c.remove();
 });
