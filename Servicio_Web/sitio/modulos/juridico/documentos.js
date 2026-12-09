@@ -3,6 +3,8 @@
 // Acuerdos, demandas, razones actuariales, comprobantes de pago del convenio… (PDF, fotos o Word, máx. 10 MB).
 // Las fotos se comprimen en el navegador (máx. 1800 px, JPEG). Para ver un archivo se crea una liga temporal de 5 minutos.
 // ============================================================
+import { verDocumento } from "../../nucleo/visor.js";
+
 export const BUCKET = "documentos-juridico";
 const MAX_BYTES = 10 * 1024 * 1024;
 const TIPOS_OK = {
@@ -51,28 +53,24 @@ export function bloqueDocumentos(ctx, { juicio, editable, alConteo }) {
     h("b", {}, "⬆ Adjuntar"), h("span", {}, " · acuerdo, razón actuarial, sentencia, pago… · PDF, fotos o Word (máx. 10 MB)")) : null;
   const el = h("div", { class: "doc-bloque" }, h("div", { class: "doc-enc" }, h("b", {}, "Documentos del juicio"), estado), lista, zona, input);
 
-  let iniciado = false;
+  let iniciado = false, docs = [];
   async function cargar() {
     let data;
     try { data = await ctx.rpc("juridico_documentos", { p_id: juicio.id }); }
     catch (e) { lista.replaceChildren(h("li", { class: "doc-vacio" }, e.message)); return; }
+    docs = data;
     estado.textContent = data.length ? `${data.length} archivo${data.length === 1 ? "" : "s"}` : "";
     if (iniciado) alConteo?.(data.length);
     iniciado = true;
     lista.replaceChildren(...(data.length ? data.map((d) => h("li", {},
       h("span", { class: "doc-ico" }, d.mime === "application/pdf" ? "📄" : (d.mime || "").startsWith("image/") ? "🖼" : "📝"),
-      h("a", { href: "#", title: "Abrir (liga temporal)", onclick: (e) => { e.preventDefault(); abrir(d); } }, d.nombre),
+      h("a", { href: "#", title: "Ver aquí", onclick: (e) => { e.preventDefault(); abrir(d); } }, d.nombre),
       h("small", {}, ` ${peso(d.bytes)} · ${d.subido_por || ""} · ${fecha(d.fecha)}`),
       editable ? h("button", { class: "btn btn-secundario btn-chico", title: "Borrar", onclick: () => borrar(d) }, "🗑") : null))
       : [h("li", { class: "doc-vacio" }, "Sin archivos en la página todavía.")]));
   }
 
-  async function abrir(d) {
-    const ventana = window.open("", "_blank");
-    const { data, error } = await ctx.sb.storage.from(BUCKET).createSignedUrl(d.ruta, 300);
-    if (error || !data?.signedUrl) { ventana?.close(); toast(error?.message || "No se pudo abrir el archivo.", "mal"); return; }
-    if (ventana) ventana.location = data.signedUrl; else window.location.href = data.signedUrl;
-  }
+  function abrir(d) { verDocumento(ctx, docs, docs.indexOf(d), { bucket: BUCKET }); }
 
   async function subir(files) {
     input.value = "";

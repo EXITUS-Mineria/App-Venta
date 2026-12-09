@@ -5,8 +5,10 @@
 //  - ine, comprobante_fiscal, comprobante_domicilio, alta_comprador, nda: carpeta del cliente (ver carpeta.js).
 //  - porComprador: lista también los subidos en otras ventas del mismo comprador (se suben una sola vez).
 // Las fotos se comprimen en el navegador (máx. 1800 px, JPEG) para ocupar poco espacio.
-// Para ver un archivo se crea una liga temporal de 5 minutos; no hay ligas públicas.
+// Para ver un archivo se abre el visor dentro del sistema (liga temporal de 5 minutos; no hay ligas públicas).
 // ============================================================
+import { verDocumento } from "../../nucleo/visor.js";
+
 export const BUCKET = "documentos-venta";
 export const MAX_BYTES = 10 * 1024 * 1024;
 export const TIPOS_OK = {
@@ -65,7 +67,7 @@ export function bloqueDocumentos(ctx, { folio, tipo, editable, titulo, ayuda, al
     h("div", { class: "doc-enc" }, h("b", {}, titulo), estado), ayuda ? h("div", { class: "nota" }, ayuda) : null,
     lista, zona, input);
 
-  let iniciado = false;
+  let iniciado = false, docs = [];
   async function cargar() {
     // porComprador: también los que se subieron en otras ventas del mismo comprador (se suben una sola vez)
     let data, error;
@@ -73,23 +75,19 @@ export function bloqueDocumentos(ctx, { folio, tipo, editable, titulo, ayuda, al
       try { data = (await ctx.rpc("comprador_documentos", { p_folio: folio, p_tipo: tipo })) || []; } catch (e) { error = e; }
     } else ({ data, error } = await ctx.sb.from("funnel_documentos").select("*").eq("folio", folio).eq("tipo", tipo).order("fecha"));
     if (error) { lista.replaceChildren(h("li", { class: "doc-vacio" }, error.message)); return; }
+    docs = data;
     estado.textContent = data.length ? `${data.length} archivo${data.length === 1 ? "" : "s"}` : "";
     if (iniciado || compacto) alConteo?.(data.length);
     iniciado = true;
     lista.replaceChildren(...(data.length ? data.map((d) => h("li", {},
       h("span", { class: "doc-ico" }, d.mime === "application/pdf" ? "📄" : (d.mime || "").startsWith("image/") ? "🖼" : /sheet|excel|csv/.test(d.mime || "") ? "📊" : "📝"),
-      h("a", { href: "#", title: "Abrir (liga temporal)", onclick: (e) => { e.preventDefault(); abrir(d); } }, d.nombre),
+      h("a", { href: "#", title: "Ver aquí", onclick: (e) => { e.preventDefault(); abrir(d); } }, d.nombre),
       h("small", {}, ` ${peso(d.bytes)} · ${d.subido_por || ""} · ${fecha(d.fecha)}${d.folio && d.folio !== folio ? ` · subido en ${d.folio}` : ""}`),
       editable ? h("button", { class: "btn btn-secundario btn-chico", title: "Borrar", onclick: () => borrar(d) }, "🗑") : null))
       : [h("li", { class: "doc-vacio" }, editable ? "Sin archivos todavía." : "Sin archivos.")]));
   }
 
-  async function abrir(d) {
-    const ventana = window.open("", "_blank");
-    const { data, error } = await ctx.sb.storage.from(BUCKET).createSignedUrl(d.ruta, 300);
-    if (error || !data?.signedUrl) { ventana?.close(); toast(error?.message || "No se pudo abrir el archivo.", "mal"); return; }
-    if (ventana) ventana.location = data.signedUrl; else window.location.href = data.signedUrl;
-  }
+  function abrir(d) { verDocumento(ctx, docs, docs.indexOf(d), { bucket: BUCKET }); }
 
   async function subir(files) {
     input.value = "";

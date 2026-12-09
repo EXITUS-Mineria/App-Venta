@@ -4,6 +4,7 @@
 //  - Resumen de una propuesta de inversión y descarga de sus créditos.
 // Archivos en el bucket privado «documentos-venta», ruta BRK-<id>/<tipo>/<marca>_<nombre>.
 // ============================================================
+import { verDocumento } from "../../nucleo/visor.js";
 import { BUCKET, MAX_BYTES, TIPOS_OK, ACEPTA, tipoMime, limpio, peso, comprimir } from "../funnel/documentos.js";
 
 export const DOCS_BROKER = [
@@ -53,7 +54,7 @@ export function bloqueDocsBroker(ctx, { brokerId, modo, alCambiar }) {
       h("div", { class: "brk-doc-enc" }, h("b", {}, titulo), pildora(h, ESTATUS_DOC, est)),
       vigente?.estatus === "rechazado" && vigente.comentario ? h("div", { class: "brk-motivo" }, `Motivo: ${vigente.comentario}`) : null,
       docs.length ? h("ul", { class: "doc-lista" }, ...docs.map((d) => h("li", {},
-        h("a", { href: "#", title: "Abrir (liga temporal)", onclick: (e) => { e.preventDefault(); abrir(d); } }, d.nombre),
+        h("a", { href: "#", title: "Ver aquí", onclick: (e) => { e.preventDefault(); abrir(d, docs); } }, d.nombre),
         h("small", {}, ` ${peso(d.bytes)} · ${fecha(d.fecha)} · `), pildora(h, ESTATUS_DOC, d.estatus),
         modo === "admin" ? h("span", { class: "brk-acc" },
           d.estatus !== "aprobado" ? h("button", { class: "btn btn-primario btn-chico", onclick: () => revisar(d, "aprobado") }, "Aprobar") : null,
@@ -64,12 +65,7 @@ export function bloqueDocsBroker(ctx, { brokerId, modo, alCambiar }) {
       input);
   }
 
-  async function abrir(d) {
-    const ventana = window.open("", "_blank");
-    const { data, error } = await ctx.sb.storage.from(BUCKET).createSignedUrl(d.ruta, 300);
-    if (error || !data?.signedUrl) { ventana?.close(); toast(error?.message || "No se pudo abrir el archivo.", "mal"); return; }
-    if (ventana) ventana.location = data.signedUrl; else window.location.href = data.signedUrl;
-  }
+  function abrir(d, docs = [d]) { verDocumento(ctx, docs, docs.indexOf(d), { bucket: BUCKET }); }
 
   async function subir(tipo, files, input) {
     input.value = "";
