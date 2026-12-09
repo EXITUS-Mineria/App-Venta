@@ -319,6 +319,77 @@ export default {
       await cargar();
     }
 
+    function abrirDialogo(tituloDlg, cuerpo, botones, { ancho = false } = {}) {
+      return new Promise((resolve) => {
+        const cerrar = (v) => { velo.remove(); resolve(v); };
+        const pie = h("footer", { class: "rev-modal-pie" }, ...botones.map((b) =>
+          h("button", {
+            class: `btn ${b.clase || "btn-secundario"}`,
+            disabled: Boolean(b.disabled),
+            onclick: () => {
+              const val = typeof b.valor === "function" ? b.valor() : b.valor;
+              if (val !== undefined) cerrar(val);
+            },
+          }, b.texto)));
+        const velo = h("div", { class: "velo" },
+          h("div", { class: `ventana${ancho ? " rev-modal-ancho" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": tituloDlg },
+            h("header", {}, tituloDlg),
+            h("div", { class: "cuerpo" }, cuerpo),
+            pie));
+        velo.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrar(null); });
+        document.body.append(velo);
+        (velo.querySelector("input,select,textarea") || pie.querySelector("button:not(:disabled)") || pie.lastChild)?.focus();
+      });
+    }
+
+    async function elegirRestitucionManual(candidatos, capitalRetirado) {
+      const seleccion = new Set();
+      const inFiltro = h("input", { class: "campo", placeholder: "🔎 Filtrar por clave, cartera, estado o municipio…" });
+      const resumen = h("p", { class: "nota", style: { margin: "8px 0 0" } }, "Selecciona uno o más créditos o grupos (0 seleccionados).");
+      let tMan;
+      const actualizarResumen = () => {
+        const elegidos = candidatos.filter((c) => seleccion.has(`${c.tipo}|${c.clave}`));
+        const total = elegidos.reduce((s, c) => s + c.capital, 0);
+        const dif = total - capitalRetirado;
+        const enMargen = Math.abs(dif) <= MARGEN_RESTITUCION;
+        resumen.textContent = `${elegidos.length} seleccionados · Capital: ${dinero(total)} · Diferencia: ${dif > 0 ? "+" : ""}${dinero(dif)}${elegidos.length ? (enMargen ? " (dentro del margen)" : ` (fuera de ±${dinero(MARGEN_RESTITUCION)})`) : ""}`;
+        resumen.style.color = elegidos.length && !enMargen ? "var(--rojo)" : "";
+      };
+      tMan = tabla([
+        { clave: "tipo", titulo: "Cartera" },
+        { clave: "clave", titulo: "Grupo / vReference" },
+        { clave: "integrantes", titulo: "Créd.", num: true },
+        { clave: "estado", titulo: "Estado" },
+        { clave: "municipio", titulo: "Municipio", formato: (v, f) => `${v || ""}${f.municipio_coincide ? " ★" : ""}` },
+        { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
+      ], {
+        seleccion,
+        idFila: (c) => `${c.tipo}|${c.clave}`,
+        alCambiar: actualizarResumen,
+        vacio: "Sin candidatos disponibles",
+      });
+      const filtrar = () => {
+        const q = inFiltro.value.trim().toLowerCase();
+        tMan.setFilas(!q ? candidatos : candidatos.filter((c) =>
+          [c.tipo, c.clave, c.estado, c.municipio].some((x) => String(x || "").toLowerCase().includes(q))));
+      };
+      inFiltro.addEventListener("input", filtrar);
+      filtrar();
+
+      const cuerpo = h("div", { class: "rev-manual-tabla" },
+        h("p", { class: "nota", style: { margin: "0 0 8px" } },
+          `Marca uno o más créditos/grupos del mismo estado (★ mismo municipio). El total debe quedar dentro de ±${dinero(MARGEN_RESTITUCION)} de ${dinero(capitalRetirado)}.`),
+        inFiltro,
+        resumen,
+        tMan.el);
+      const ok = await abrirDialogo("Restitución manual", cuerpo, [
+        { texto: "Cancelar", valor: false },
+        { texto: "Retirar y sustituir", clase: "btn-marca", valor: () => true },
+      ], { ancho: true });
+      if (!ok) return null;
+      return candidatos.filter((c) => seleccion.has(`${c.tipo}|${c.clave}`));
+    }
+
     async function retirarSel() {
       const propuesta = actual;
       const marcadas = tDet.filas.filter((f) => quitar.has(`${f.tipo}|${f.clave}`));
@@ -331,7 +402,7 @@ export default {
         h("p", {}, `Se retirarán ${marcadas.length} partidas de ${propuesta.id_propuesta}. No volverán a estar disponibles en la base mensual.`),
         h("label", {}, "Clasificación permanente: ", motivo),
         h("p", { class: "nota" }, `Capital a restituir: ${dinero(capitalRetirado)}; margen permitido: ±${dinero(MARGEN_RESTITUCION)}. Primero se buscará en el mismo municipio y estado.`));
-      if (!(await confirmar("Retirar de la base", confirmarRetiro, "Buscar restitución"))) return;
+      if (!(await confirmar("Retirar de la base", confirmarRetiro, "Continuar"))) return;
 
       const p_refs = marcadas.filter((f) => f.tipo === "JyP").map((f) => f.clave);
       const p_grupos = marcadas.filter((f) => f.tipo === "Grupal").map((f) => f.clave);
@@ -341,53 +412,43 @@ export default {
           p_id: propuesta.id_propuesta, p_refs, p_grupos,
         });
         if (!Array.isArray(respuesta)) throw new Error("La consulta de candidatos devolvió una respuesta inválida.");
-        candidatos = respuesta.map((c) => ({ ...c, capital: Number(c.capital) }));
+        candidatos = respuesta.map((c) => ({ ...c, capital: Number(c.capital), integrantes: Number(c.integrantes || 0) }));
       } catch (e) { toast(e.message, "mal", 8000); return; }
 
-      let reposicion = sugerirReposicionAutomatica(candidatos, capitalRetirado);
-      if (reposicion) {
-        const detalle = h("div", {},
-          h("p", {}, "Se encontró una restitución automática cercana al capital retirado:"),
-          h("ul", {}, ...reposicion.map((c) => h("li", {}, `${c.tipo} ${c.clave} · ${c.estado} / ${c.municipio} · ${dinero(c.capital)}`))),
-          h("p", {}, `Total: ${dinero(reposicion.reduce((s, c) => s + c.capital, 0))}.`));
-        if (!(await confirmar("Restitución automática", detalle, "Retirar y sustituir"))) return;
-      } else if (candidatos.length) {
-        const modo = h("select", { class: "campo", style: { width: "100%" } },
-          h("option", { value: "manual", selected: true }, "Elegir restitución manual"),
-          h("option", { value: "sin_restitucion" }, "Retirar sin restituir"));
-        if (!(await confirmar("No se encontró restitución automática", h("div", {},
-          h("p", {}, "Puedes elegir manualmente uno o más créditos/grupos del mismo estado, o continuar sin reemplazo."), modo), "Continuar"))) return;
-        if (modo.value === "manual") {
-          const resumenSeleccion = h("p", { class: "nota" }, "Capital seleccionado: $0.00");
-          const selector = h("select", {
-            class: "campo rev-retiro-select", multiple: true, size: 10,
-            style: { width: "100%", marginTop: "8px" }
-          }, ...candidatos.map((c) => h("option", {
-            value: `${c.tipo}|${c.clave}`,
-          }, `${c.tipo} ${c.clave} · ${c.estado} / ${c.municipio}${c.municipio_coincide ? " · mismo municipio" : ""} · ${dinero(c.capital)}`)));
-          const actualizarResumen = () => {
-            const seleccion = [...selector.selectedOptions];
-            const total = seleccion.reduce((s, option) => {
-              const c = candidatos.find((x) => `${x.tipo}|${x.clave}` === option.value);
-              return s + (c?.capital || 0);
-            }, 0);
-            const diferencia = total - capitalRetirado;
-            resumenSeleccion.textContent = `Capital seleccionado: ${dinero(total)} · diferencia: ${dinero(diferencia)}${Math.abs(diferencia) <= MARGEN_RESTITUCION ? " (dentro del margen)" : " (fuera del margen)"}`;
-            selector.title = `Capital seleccionado: ${dinero(total)}; objetivo ${dinero(capitalRetirado)}`;
-          };
-          selector.addEventListener("change", actualizarResumen);
-          if (!(await confirmar("Restitución manual", h("div", {},
-            h("p", {}, "Selecciona uno o más reemplazos. Usa Ctrl o Cmd para elegir varios; se requiere el mismo estado y un total dentro de ±$10,000."),
-            resumenSeleccion, selector), "Usar selección"))) return;
-          reposicion = [...selector.selectedOptions].map((option) =>
-            candidatos.find((c) => `${c.tipo}|${c.clave}` === option.value)).filter(Boolean);
-          if (!reposicion.length) { toast("Selecciona al menos un reemplazo o vuelve atrás y elige retirar sin restitución.", "mal"); return; }
-        } else {
-          if (!(await confirmar("Retirar sin restitución", `Se retirarán las partidas de ${propuesta.id_propuesta} sin reemplazar el capital. ¿Continuar?`, "Retirar sin reemplazo"))) return;
-          reposicion = [];
-        }
-      } else {
-        if (!(await confirmar("Sin restitución disponible", `No hay créditos ni grupos disponibles en el mismo estado. Se retirarán las partidas de ${propuesta.id_propuesta} sin reemplazar el capital.`, "Retirar sin reemplazo"))) return;
+      const reposicionAuto = sugerirReposicionAutomatica(candidatos, capitalRetirado);
+      const totalAuto = reposicionAuto ? reposicionAuto.reduce((s, c) => s + c.capital, 0) : 0;
+      const difAuto = totalAuto - capitalRetirado;
+      const cuerpoMenu = h("div", {},
+        h("p", { style: { marginTop: 0 } },
+          `Propuesta ${propuesta.id_propuesta} · ${marcadas.length} partidas · Capital retirado: ${dinero(capitalRetirado)}`),
+        reposicionAuto
+          ? h("div", { class: "rev-auto-caja" },
+              h("b", {}, "Sugerencia para restitución automática:"),
+              h("ul", {}, ...reposicionAuto.map((c) => h("li", {}, `${c.tipo} ${c.clave} · ${c.estado} / ${c.municipio} · ${dinero(c.capital)}`))),
+              h("div", { class: "nota" }, `Total: ${dinero(totalAuto)} (diferencia: ${difAuto > 0 ? "+" : ""}${dinero(difAuto)})`))
+          : h("p", { class: "nota" }, candidatos.length
+              ? `No se encontró una restitución automática dentro de ±${dinero(MARGEN_RESTITUCION)}. Puedes elegir restitución manual o retirar sin sustitución.`
+              : "No hay créditos ni grupos disponibles en el mismo estado. Puedes retirar sin sustitución."));
+
+      const accion = await abrirDialogo("Retirar de la base", cuerpoMenu, [
+        { texto: "Cancelar", valor: "cancelar" },
+        { texto: "Retirar sin sustitución", clase: "btn-secundario", valor: "sin_sustitucion" },
+        { texto: "Restitución manual", clase: "btn-primario", disabled: !candidatos.length, valor: "manual" },
+        { texto: "Restitución automática", clase: "btn-marca", disabled: !reposicionAuto, valor: "auto" },
+      ]);
+      if (!accion || accion === "cancelar") return;
+
+      let reposicion = [];
+      if (accion === "auto") {
+        reposicion = reposicionAuto;
+      } else if (accion === "manual") {
+        reposicion = await elegirRestitucionManual(candidatos, capitalRetirado);
+        if (!reposicion) return;
+        if (!reposicion.length) { toast("Selecciona al menos un crédito o grupo, o elige Retirar sin sustitución.", "mal"); return; }
+      } else if (accion === "sin_sustitucion") {
+        if (!(await confirmar("Retirar sin sustitución",
+          `Se retirarán ${marcadas.length} partidas de ${propuesta.id_propuesta} sin reemplazar el capital (${dinero(capitalRetirado)}). ¿Continuar?`,
+          "Retirar sin sustitución"))) return;
         reposicion = [];
       }
 

@@ -7,3 +7,8 @@
 .rev-aviso-dup { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--rojo-suave, #FBE9EA); color: var(--rojo); font-size: .85rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rev-dup { color: var(--rojo); font-weight: 700; white-space: nowrap; }
 tr.rev-fila-dup td { background: var(--rojo-suave, #FBE9EA); }
+.rev-modal-ancho { width: min(820px, 100%); }
+.rev-modal-pie { flex-wrap: wrap; }
+.rev-auto-caja { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--borde); background: var(--fondo, #F7F8FA); }
+.rev-auto-caja ul { margin: 6px 0; padding-left: 18px; }
+.rev-manual-tabla .tabla-caja { max-height: 320px; min-height: 180px; margin-top: 8px; }
