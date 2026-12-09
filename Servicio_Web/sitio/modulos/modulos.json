@@ -57,6 +57,11 @@
       "activo": true
     },
     {
+      "id": "restaurar",
+      "archivo": "restaurar/restaurar.js",
+      "activo": true
+    },
+    {
       "id": "subbases",
       "archivo": "subbases/subbases.js",
       "activo": true
