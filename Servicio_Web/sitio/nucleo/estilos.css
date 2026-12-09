@@ -291,7 +291,11 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 
 /* ---------- Login ---------- */
 .login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); background: var(--fondo); }
-.login-marca { background: var(--lateral); color: #fff; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between; }
+.login-marca { background: var(--lateral); color: #fff; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+.login-marca > * { position: relative; z-index: 1; }
+.login-marca > .login-figura { position: absolute; z-index: 0; right: -60px; bottom: -40px; height: 92%; width: auto; max-width: none; opacity: .2; pointer-events: none; user-select: none; }
+.login-porque { margin-top: 22px; max-width: 430px; color: var(--lateral-txt); font-size: .95rem; line-height: 1.55; border-left: 3px solid var(--acento); padding-left: 14px; }
+.login-porque b { color: #fff; }
 .login-titulo { max-width: 460px; }
 .login-titulo h1 { color: #fff; font-size: 2.43rem; line-height: 1.15; font-weight: 600; letter-spacing: -.01em; margin: 0; }
 .login-titulo p { color: var(--lateral-txt); margin: 14px 0 0; font-size: 1.07rem; max-width: 400px; }
@@ -385,3 +389,7 @@ body.sin-scroll { overflow: hidden; }
   .visor { border-radius: 0; height: 100%; }
   .visor-acc .btn { min-height: 36px; }
 }
+
+/* Sello ÁGORA (símbolo en SVG) */
+.sello-ic { display: grid; place-items: center; width: 74%; height: 74%; color: #fff; }
+.sello-ic svg { width: 100%; height: 100%; }

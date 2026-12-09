@@ -58,7 +58,9 @@ function icono(nombre) {
   return el;
 }
 const iniciales = (t) => String(t || "").replace(/[@.].*$/, "").split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("") || "U";
-const sello = () => String(CONFIG.EMPRESA || "Exitus Credit").split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+// Sello del sistema: símbolo de ÁGORA (flecha Exitus = transferencia; cuadros = paquetes de créditos). Ver ico/agora-simbolo-blanco.svg
+const SELLO_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(24 6.8) scale(0.8)"><polygon points="12,10 32,10 74,54 32,98 12,98 54,54" fill="currentColor"/><polygon points="79,54 87,47.5 95,54 87,60.5" fill="currentColor"/></g><rect x="2" y="43" width="14" height="14" fill="currentColor"/><rect x="21" y="45" width="10" height="10" fill="currentColor"/><rect x="36" y="47" width="6" height="6" fill="currentColor"/></svg>';
+const sello = () => { const s = document.createElement("span"); s.className = "sello-ic"; s.innerHTML = SELLO_SVG; return s; };
 
 const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true },
@@ -124,10 +126,15 @@ function pantallaLogin(mensaje = "") {
 
   app.replaceChildren(h("div", { class: "login" },
     h("section", { class: "login-marca" },
+      h("img", { class: "login-figura", src: "ico/agora_templo.png", alt: "", "aria-hidden": "true" }),
       h("div", { class: "marca" }, h("div", { class: "marca-sello" }, sello()),
         h("div", { class: "marca-txt" }, h("b", {}, CONFIG.SISTEMA), h("span", {}, CONFIG.EMPRESA))),
       h("div", { class: "login-titulo" }, h("h1", {}, CONFIG.SISTEMA),
-        h("p", {}, "Propuestas, revisión, funnel y portal de compradores de cartera en un solo lugar.")),
+        h("p", {}, "Sistema de venta de cartera de Exitus Credit: propuestas, revisión, funnel, control documental y portal de compradores en un solo lugar."),
+        h("div", { class: "login-porque" }, h("b", {}, "¿Por qué ÁGORA? "),
+          "En la antigua Grecia, el ágora era la plaza pública donde se comerciaba, se negociaba y se cerraban acuerdos a la vista de todos. " +
+          "Aquí compradores y vendedores se encuentran, la cartera se ofrece con reglas claras y cada operación queda registrada de principio a fin: " +
+          "transparencia, orden y confianza en cada venta.")),
       h("div", { class: "login-pie" }, `© ${new Date().getFullYear()} ${CONFIG.EMPRESA}`)),
     h("section", { class: "login-form" }, h("div", { class: "login-caja" },
       h("h2", {}, "Iniciar sesión"), h("p", {}, "Entra con tu correo y contraseña."), form))));
