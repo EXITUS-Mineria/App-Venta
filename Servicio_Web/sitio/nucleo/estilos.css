@@ -358,3 +358,30 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .grupo-detalle .integ-estatus.ok { color: #1F6B3A; background: #F1FAF4; border: 1px solid #BFE3CC; }
 .grupo-detalle .integ-estatus.no { color: #80868B; background: #ECEDEF; border: 1px solid #DADCE0; }
 .grupo-detalle tfoot td { font-weight: 700; }
+
+/* ---------- Visor de documentos (igual que TEMIS) ---------- */
+body.sin-scroll { overflow: hidden; }
+.visor-velo { z-index: 200; padding: 18px; }
+.visor { background: var(--blanco); border-radius: 12px; width: min(1200px, 100%); height: min(94vh, 100%); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.visor-enc { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--linea); flex-wrap: wrap; }
+.visor-titulo { min-width: 0; flex: 1 1 260px; display: flex; align-items: baseline; gap: 6px; }
+.visor-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visor-acc { display: flex; gap: 6px; flex-wrap: wrap; }
+.visor-cuerpo { flex: 1; min-height: 0; background: #525659; display: flex; }
+.visor-pdf { border: 0; width: 100%; height: 100%; background: #525659; }
+.visor-img { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 12px; }
+.visor-img img { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.3); }
+.visor-word { flex: 1; overflow: auto; background: #fff; padding: 32px clamp(16px, 6vw, 80px); line-height: 1.5; color: var(--tinta); }
+.visor-word img { max-width: 100%; }
+.visor-word table { border-collapse: collapse; } .visor-word td, .visor-word th { border: 1px solid var(--linea); padding: 4px 6px; }
+.visor-hoja { flex: 1; overflow: auto; background: #fff; padding: 10px; }
+.visor-hoja .tabla { font-size: .82rem; white-space: nowrap; }
+.visor-cargando, .visor-aviso { margin: auto; color: #fff; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px; }
+.visor-giro { width: 32px; height: 32px; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: visor-giro .8s linear infinite; }
+@keyframes visor-giro { to { transform: rotate(360deg); } }
+.doc-lista li a { cursor: pointer; }
+@media (max-width: 700px) {
+  .visor-velo { padding: 0; }
+  .visor { border-radius: 0; height: 100%; }
+  .visor-acc .btn { min-height: 36px; }
+}

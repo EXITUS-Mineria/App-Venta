@@ -1362,3 +1362,39 @@ test("Control documental: créditos y pagarés a entregar y los que regresan", a
   assert.ok(fila(c, "VTA-0500").textContent.includes("4 entregar") && fila(c, "VTA-0500").textContent.includes("3 regresan"));
   c.remove();
 });
+
+// ---------- Visor de documentos (igual que TEMIS) ----------
+test("Visor: abre el documento dentro del sistema, pasa al siguiente y cierra", async () => {
+  const ctx = await ctxMontaje();
+  const fetchOriginal = globalThis.fetch;
+  const createObj = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  globalThis.fetch = async () => new Response(new Uint8Array([37, 80, 68, 70]), { status: 200 });
+  URL.createObjectURL = () => "blob:prueba"; URL.revokeObjectURL = () => {};
+  try {
+    const { verDocumento } = await import("../nucleo/visor.js");
+    const docs = [
+      { ruta: "VTA-1/pago/a.pdf", nombre: "pago.pdf", mime: "application/pdf", bytes: 4 },
+      { ruta: "VTA-1/pago/b.jpg", nombre: "foto.jpg", mime: "image/jpeg", bytes: 4 },
+      { ruta: "VTA-1/pago/c.zip", nombre: "otro.zip", mime: "application/zip", bytes: 4 },
+    ];
+    const v = verDocumento(ctx, docs, 0, { bucket: "documentos-venta" });
+    await esperar(20);
+    const velo = document.querySelector(".visor-velo");
+    assert.ok(velo, "abre ventana dentro de la página");
+    assert.ok(document.body.classList.contains("sin-scroll"));
+    assert.equal(velo.querySelector(".visor-nombre").textContent, "pago.pdf");
+    assert.ok(velo.querySelector("iframe.visor-pdf"), "PDF en iframe");
+    assert.ok(velo.textContent.includes("1 de 3"));
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight" }));
+    await esperar(20);
+    assert.equal(velo.querySelector(".visor-nombre").textContent, "foto.jpg");
+    assert.ok(velo.querySelector(".visor-img img"), "foto como imagen");
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight" }));
+    await esperar(20);
+    assert.ok(velo.textContent.includes("no se puede mostrar aquí"));
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+    assert.equal(document.querySelector(".visor-velo"), null);
+    assert.ok(!document.body.classList.contains("sin-scroll"));
+    v.cerrar();
+  } finally { globalThis.fetch = fetchOriginal; URL.createObjectURL = createObj; URL.revokeObjectURL = revoke; }
+});

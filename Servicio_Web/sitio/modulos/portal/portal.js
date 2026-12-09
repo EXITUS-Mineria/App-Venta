@@ -6,6 +6,7 @@
 //   📋 Mis propuestas (interés de otros compradores y oferta de precio) · ✅ Mis compras
 // ============================================================
 import { tienda } from "./tienda.js";
+import { verDocumento } from "../../nucleo/visor.js";
 
 const BUCKET = "documentos-venta";
 const css = (ctx) => ctx.ui.cargarCSS(new URL("./portal.css", import.meta.url).href);
@@ -488,13 +489,7 @@ const compras = {
       try { docs = await ctx.rpc("portal_documentos", { p_folio: c.folio }); } catch (e) { toast(e.message, "mal"); return; }
       destino.replaceChildren(docs.length ? h("ul", { class: "doc-lista pt-docs" }, ...docs.map((d) => h("li", {},
         h("span", {}, d.mime === "application/pdf" ? "📄 " : (d.mime || "").startsWith("image/") ? "🖼 " : "📝 "),
-        h("a", { href: "#", onclick: async (e) => {
-          e.preventDefault();
-          const ventana = window.open("", "_blank");
-          const { data, error } = await ctx.sb.storage.from(BUCKET).createSignedUrl(d.ruta, 300);
-          if (error || !data?.signedUrl) { ventana?.close(); toast(error?.message || "No se pudo abrir el archivo.", "mal"); return; }
-          if (ventana) ventana.location = data.signedUrl; else location.href = data.signedUrl;
-        } }, d.nombre),
+        h("a", { href: "#", title: "Ver aquí", onclick: (e) => { e.preventDefault(); verDocumento(ctx, docs, docs.indexOf(d), { bucket: BUCKET }); } }, d.nombre),
         h("small", { class: "nota" }, ` · ${d.tipo === "comprobante_pago" ? "Comprobante de pago" : "Documento"} · ${fecha(d.fecha)}`))))
         : h("div", { class: "nota" }, "Sin documentos todavía."));
     }
