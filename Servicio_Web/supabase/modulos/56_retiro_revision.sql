@@ -235,15 +235,22 @@ begin
        and a.clave = any (array(select 'J:' || x from unnest(p_refs) x)
                           || array(select 'G:' || x from unnest(p_grupos) x));
 
-    if cardinality(p_reemplazo_refs) + cardinality(p_reemplazo_grupos) > 0 then
+    if cardinality(p_reemplazo_refs) > 0 then
         insert into public.propuesta_detalle (id_propuesta, tipo_cartera, vreference, vgroupid, npendingk, datos)
-        select p_id, 'JyP', j.vreference, null, j.npendingk, d.datos
-          from public.cartera_jyp j left join public.cartera_jyp_datos d using (vreference)
-         where j.vreference = any (p_reemplazo_refs)
-        union all
-        select p_id, 'Grupal', g.vreference, g.vgroupid, g.npendingk, d.datos
-          from public.cartera_grupal g left join public.cartera_grupal_datos d using (id)
+        select p_id, 'JyP', j.vreference, null, j.npendingk, b.datos
+          from public.cartera_jyp j
+          left join lateral (select to_jsonb(x) datos from public."BASE_JYP" x where x."vReference" = j.vreference limit 1) b on true
+         where j.vreference = any (p_reemplazo_refs);
+    end if;
+    if cardinality(p_reemplazo_grupos) > 0 then
+        insert into public.propuesta_detalle (id_propuesta, tipo_cartera, vreference, vgroupid, npendingk, datos)
+        select p_id, 'Grupal', g.vreference, g.vgroupid, g.npendingk, b.datos
+          from public.cartera_grupal g
+          left join lateral (select to_jsonb(x) datos from public."BASE_GRUPAL" x
+                               where x."vGroupId" = g.vgroupid and x."vReference" = g.vreference limit 1) b on true
          where g.vgroupid = any (p_reemplazo_grupos);
+    end if;
+    if cardinality(p_reemplazo_refs) + cardinality(p_reemplazo_grupos) > 0 then
         insert into public.apartados_activos (clave, id_propuesta)
         select 'J:' || r, p_id from unnest(p_reemplazo_refs) r
         union all
