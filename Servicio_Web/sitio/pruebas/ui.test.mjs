@@ -59,6 +59,12 @@ test("descargarCSV en latin1 convierte a bytes y descarta lo no representable", 
   assert.equal(raro.charCodeAt(3), 0x3F);         // fuera de Latin-1 → "?"
 });
 
+test("construirCSV neutraliza fórmulas de hoja de cálculo en cualquier columna", async () => {
+  const csv = ui.construirCSV(["a", "b"], [{ a: "=1+1", b: "normal" }, { a: "hola", b: "+500" }]);
+  // Células con = o + al inicio deben tener comilla simple delante (luego entrecomilladas)
+  assert.match(csv, /^a,b\r\n"'=1\+1",normal\r\n"hola","'\+500"\r\n$/);
+});
+
 test("descargarCSV en utf8 agrega BOM y escapa comillas/comas", async () => {
   limpiarBlob();
   ui.descargarCSV("x.csv", ["a"], [{ a: 'di "hola", sí' }]);

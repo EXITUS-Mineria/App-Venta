@@ -32,6 +32,10 @@ begin
     if coalesce(trim(p_comprador), '') = '' then
         raise exception 'Escribe el nombre del comprador';
     end if;
+    -- CSV injection (CWE-1236): el núcleo neutraliza al exportar, pero el nombre no debe guardarse con líder de fórmula
+    if left(trim(p_comprador), 1) in ('=', '+', '-', '@') then
+        raise exception 'El nombre del comprador no puede comenzar con %, %, - o @', '=', '+';
+    end if;
 
     -- un apartado a la vez en toda la empresa
     perform pg_advisory_xact_lock(7781203);
@@ -116,6 +120,10 @@ declare v_p public.propuestas;
 begin
     perform public._exigir_activo();
     if coalesce(trim(p_comprador), '') = '' then raise exception 'Escribe el nombre del comprador'; end if;
+    -- CSV injection (CWE-1236): el núcleo neutraliza al exportar, pero el nombre no debe guardarse con líder de fórmula
+    if left(trim(p_comprador), 1) in ('=', '+', '-', '@') then
+        raise exception 'El nombre del comprador no puede comenzar con un carácter de fórmula';
+    end if;
     select * into v_p from public.propuestas where id_propuesta = p_id for update;
     if not found then raise exception 'No existe la propuesta %', p_id; end if;
     if v_p.user_id is distinct from auth.uid() and not public.es_admin() then
