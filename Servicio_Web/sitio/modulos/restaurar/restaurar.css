@@ -1,0 +1,4 @@
+.rst-adm { display: flex; flex-direction: column; gap: 12px; }
+.rst-adm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.rst-adm .tabla-caja { max-height: 280px; }
+@media (max-width: 1000px) { .rst-adm-grid { grid-template-columns: 1fr; } }

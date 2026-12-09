@@ -101,6 +101,13 @@ export default {
     const lblQuitar = h("span", { class: "nota" });
     const btnQuitar = h("button", { class: "btn btn-secundario", disabled: true, onclick: () => quitarSel() }, "✂ Quitar marcadas");
     const btnRetirar = h("button", { class: "btn btn-secundario", disabled: true, title: "Retirar permanentemente de la base y sustituir el capital cuando sea posible", onclick: () => retirarSel() }, "⛔ Retirar de la base");
+    const btnRestaurar = ctx.perfil?.rol === "admin"
+      ? h("button", {
+          class: "btn btn-secundario",
+          title: "Sólo administrador: reparar cambios accidentales, desbloquear créditos o editar disponibilidad",
+          onclick: () => ctx.ir(actual ? `restaurar?propuesta=${encodeURIComponent(actual.id_propuesta)}` : "restaurar"),
+        }, "🛠 Restaurar")
+      : null;
     const btnRechazar = h("button", { class: "btn btn-secundario", disabled: true, onclick: () => revisar(false) }, "✖ Rechazar");
     const btnAprobar = h("button", { class: "btn btn-marca", disabled: true, onclick: () => revisar(true) }, "✔ Aprobar");
     const btnCuentas = h("button", {
@@ -203,7 +210,7 @@ export default {
         h("div", { class: "tarjeta" },
           h("div", { class: "fila", style: { flexWrap: "wrap" } },
             h("div", { style: { flex: "1 1 260px" } }, titulo, sub),
-            h("div", { class: "fila", style: { flex: "0 0 auto", gap: "6px", flexWrap: "wrap" } }, btnCuentas, cajaFinal, btnQuitar, btnRetirar, btnRechazar, btnAprobar))),
+            h("div", { class: "fila", style: { flex: "0 0 auto", gap: "6px", flexWrap: "wrap" } }, btnCuentas, cajaFinal, btnQuitar, btnRetirar, btnRestaurar, btnRechazar, btnAprobar))),
         h("div", { class: "kpis" }, kCap.el, kRango.el, kVenta.el, kPart.el, kMora.el),
         h("div", { class: "tarjeta" },
           h("div", { class: "fila", style: { marginBottom: "6px" } },
