@@ -85,7 +85,11 @@ begin
     if coalesce(cardinality(v_estados), 0) = 0 then raise exception 'No se encontró el estado de las partidas seleccionadas'; end if;
 
     return query
-    with ubicaciones as (
+    with excluidos as materialized (
+        select e.vreference from public._exclusiones_vigentes() e
+    ), nv as materialized (
+        select x.vgroupid, count(*)::int n from public.grupal_no_vendibles x group by x.vgroupid
+    ), ubicaciones as (
         select j.estado_n, j.municipio_n from public.propuesta_detalle d
         join public.cartera_jyp j on d.tipo_cartera = 'JyP' and j.vreference = d.vreference
         where d.id_propuesta = p_id and d.vreference = any (p_refs)
@@ -93,12 +97,26 @@ begin
         select g.estado_n, g.municipio_n from public.propuesta_detalle d
         join public.cartera_grupal g on d.tipo_cartera = 'Grupal' and g.vgroupid = d.vgroupid and g.vreference = d.vreference
         where d.id_propuesta = p_id and d.vgroupid = any (p_grupos)
+    ), grupos_estado as (
+        select distinct g.vgroupid
+          from public.cartera_grupal g
+         where g.disponible and g.estado_n = any (v_estados)
     ), grupos as (
         select g.vgroupid, round(sum(g.npendingk), 2) capital, max(g.estado) estado, max(g.municipio) municipio,
                max(g.estado_n) estado_n, max(g.municipio_n) municipio_n, count(*) integrantes,
+               max(g.integrantes_grupo) integrantes_grupo,
                bool_and(g.disponible) disponible,
-               count(distinct g.estado_n) = 1 and count(distinct g.municipio_n) = 1 misma_zona
-          from public.cartera_grupal g group by g.vgroupid
+               count(distinct g.estado_n) = 1 and count(distinct g.municipio_n) = 1 misma_zona,
+               bool_or(e.vreference is not null) tiene_excluido
+          from public.cartera_grupal g
+          join grupos_estado ge on ge.vgroupid = g.vgroupid
+          left join excluidos e on e.vreference = g.vreference
+         group by g.vgroupid
+        having bool_and(g.disponible)
+           and count(distinct g.estado_n) = 1
+           and count(distinct g.municipio_n) = 1
+           and max(g.estado_n) = any (v_estados)
+           and not bool_or(e.vreference is not null)
     ), opciones as (
         select 'JyP'::text tipo, j.vreference clave, round(j.npendingk, 2) capital, j.estado, j.municipio,
                1::bigint integrantes,
@@ -107,17 +125,15 @@ begin
          where j.disponible and j.estado_n = any (v_estados)
            and not exists (select 1 from public.apartados_activos a where a.clave = 'J:' || j.vreference)
            and not exists (select 1 from public.bloqueados b where b.clave = 'J:' || j.vreference)
-           and not exists (select 1 from public._exclusiones_vigentes() e where e.vreference = j.vreference)
+           and not exists (select 1 from excluidos e where e.vreference = j.vreference)
         union all
         select 'Grupal'::text, g.vgroupid, g.capital, g.estado, g.municipio, g.integrantes,
                exists (select 1 from ubicaciones u where u.estado_n = g.estado_n and u.municipio_n = g.municipio_n)
           from grupos g
-         where g.disponible and g.misma_zona and g.estado_n = any (v_estados)
-           and public._grupo_no_vendibles(g.vgroupid) = 0
+          left join nv on nv.vgroupid = g.vgroupid
+         where coalesce(nv.n, 0) + greatest(coalesce(g.integrantes_grupo, 0) - g.integrantes - coalesce(nv.n, 0), 0) = 0
            and not exists (select 1 from public.apartados_activos a where a.clave = 'G:' || g.vgroupid)
            and not exists (select 1 from public.bloqueados b where b.clave = 'G:' || g.vgroupid)
-           and not exists (select 1 from public.cartera_grupal x join public._exclusiones_vigentes() e on e.vreference = x.vreference
-                            where x.vgroupid = g.vgroupid)
     )
     select o.tipo, o.clave, o.capital, o.estado, o.municipio, o.integrantes, o.municipio_coincide
       from opciones o
@@ -192,20 +208,49 @@ begin
     if coalesce(cardinality(v_estados), 0) = 0 then raise exception 'No se encontró el estado de las partidas seleccionadas'; end if;
 
     if cardinality(p_reemplazo_refs) + cardinality(p_reemplazo_grupos) > 0 then
-        select string_agg(x.tipo || ':' || x.clave, ', ') into v_invalidos
-          from (
-              select 'JyP'::text tipo, r clave from unnest(p_reemplazo_refs) r
-              union all
-              select 'Grupal'::text, g from unnest(p_reemplazo_grupos) g
-          ) x
-         where not exists (
-             select 1 from public.revision_restitucion_candidatos(p_id, p_refs, p_grupos) c
-              where c.tipo = x.tipo and c.clave = x.clave);
+        with excluidos as materialized (
+            select e.vreference from public._exclusiones_vigentes() e
+        ), validos as (
+            select 'JyP'::text tipo, j.vreference clave, round(j.npendingk, 2) capital
+              from public.cartera_jyp j
+             where j.vreference = any (p_reemplazo_refs)
+               and j.disponible
+               and j.estado_n = any (v_estados)
+               and not exists (select 1 from public.apartados_activos a where a.clave = 'J:' || j.vreference)
+               and not exists (select 1 from public.bloqueados b where b.clave = 'J:' || j.vreference)
+               and not exists (select 1 from excluidos e where e.vreference = j.vreference)
+            union all
+            select 'Grupal'::text, g.vgroupid, round(sum(g.npendingk), 2)
+              from public.cartera_grupal g
+              left join excluidos e on e.vreference = g.vreference
+             where g.vgroupid = any (p_reemplazo_grupos)
+             group by g.vgroupid
+            having bool_and(g.disponible)
+               and count(distinct g.estado_n) = 1
+               and count(distinct g.municipio_n) = 1
+               and max(g.estado_n) = any (v_estados)
+               and public._grupo_no_vendibles(g.vgroupid) = 0
+               and not bool_or(e.vreference is not null)
+               and not exists (select 1 from public.apartados_activos a where a.clave = 'G:' || g.vgroupid)
+               and not exists (select 1 from public.bloqueados b where b.clave = 'G:' || g.vgroupid)
+        ), pedidos as (
+            select 'JyP'::text tipo, r clave from unnest(p_reemplazo_refs) r
+            union all
+            select 'Grupal'::text, g from unnest(p_reemplazo_grupos) g
+        )
+        select string_agg(p.tipo || ':' || p.clave, ', ')
+          into v_invalidos
+          from pedidos p
+          left join validos v on v.tipo = p.tipo and v.clave = p.clave
+         where v.clave is null;
         if v_invalidos is not null then raise exception 'Reemplazos no disponibles o fuera del estado permitido: %', left(v_invalidos, 300); end if;
-        select coalesce(sum(c.capital), 0) into v_capital_reemplazo
-          from public.revision_restitucion_candidatos(p_id, p_refs, p_grupos) c
-         where (c.tipo = 'JyP' and c.clave = any (p_reemplazo_refs))
-            or (c.tipo = 'Grupal' and c.clave = any (p_reemplazo_grupos));
+
+        select coalesce(sum(capital), 0) into v_capital_reemplazo
+          from (
+              select round(j.npendingk, 2) capital from public.cartera_jyp j where j.vreference = any (p_reemplazo_refs)
+              union all
+              select round(sum(g.npendingk), 2) capital from public.cartera_grupal g where g.vgroupid = any (p_reemplazo_grupos) group by g.vgroupid
+          ) s;
         if abs(v_capital_reemplazo - v_capital_retirado) > 10000 then
             raise exception 'La restitución debe quedar dentro de ±$10,000 del capital retirado (retirado %, restitución %)',
                 round(v_capital_retirado, 2), round(v_capital_reemplazo, 2);
@@ -257,7 +302,18 @@ begin
         select 'G:' || g, p_id from unnest(p_reemplazo_grupos) g;
     end if;
 
-    perform public.aplicar_exclusiones();
+    if cardinality(p_refs) > 0 then
+        update public.cartera_jyp j
+           set estatus_origen = coalesce(j.estatus_origen, j.estatus_base),
+               estatus_base = v_etiqueta
+         where j.vreference = any (p_refs);
+    end if;
+    if cardinality(p_grupos) > 0 then
+        update public.cartera_grupal g
+           set estatus_origen = coalesce(g.estatus_origen, g.estatus_base),
+               estatus_base = v_etiqueta
+         where g.vgroupid = any (p_grupos);
+    end if;
     select count(*) into v_quedan from public.apartados_activos where id_propuesta = p_id;
     if v_quedan = 0 then raise exception 'La propuesta quedaría vacía; conserva o restituye al menos una partida'; end if;
     select coalesce(sum(d.npendingk), 0), avg(coalesce(j.dias, g.dias))

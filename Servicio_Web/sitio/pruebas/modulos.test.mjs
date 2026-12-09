@@ -169,6 +169,8 @@ test("Revisión: retirar aplica restitución automática y registra la marca ele
   fila(c, "V-RET").click();
   [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Retirar de la base")).click();
   await esperar(5);
+  [...document.querySelectorAll(".velo button")].find((b) => b.textContent.includes("Restitución automática")).click();
+  await esperar(5);
 
   assert.deepEqual(llamadas.find(([fn]) => fn === "revision_restitucion_candidatos")[1], {
     p_id: "VTA-0311", p_refs: ["V-RET"], p_grupos: [],
@@ -176,6 +178,41 @@ test("Revisión: retirar aplica restitución automática y registra la marca ele
   assert.deepEqual(llamadas.find(([fn]) => fn === "revision_retirar_partidas")[1], {
     p_id: "VTA-0311", p_refs: ["V-RET"], p_grupos: [], p_motivo: "pago",
     p_reemplazo_refs: [], p_reemplazo_grupos: ["G-REST"],
+  });
+});
+
+test("Revisión: retirar permite restitución manual y retirar sin sustitución", async () => {
+  const propuestas = [{ id_propuesta: "VTA-0312", fecha: "2026-01-01T10:00:00Z", usuario: "Ana", comprador: "Cia", tipo_venta: "JyP", capital: 100000, capital_objetivo: 100000, valor_venta: 26000, centavos: 0.26, dias_mora: 12 }];
+  const llamadas = [];
+  const ctx = await ctxMontaje({
+    filas: () => propuestas,
+    rpc: (fn, args) => {
+      llamadas.push([fn, args]);
+      if (fn === "partidas_propuesta") return [{ tipo: "JyP", clave: "V-RET", integrantes: 1, estados: "JALISCO", municipios: "ZAPOPAN", capital: 100000 }];
+      if (fn === "revision_restitucion_candidatos") return [
+        { tipo: "JyP", clave: "J-1", capital: 52000, estado: "JALISCO", municipio: "ZAPOPAN", integrantes: 1, municipio_coincide: true },
+        { tipo: "Grupal", clave: "G-2", capital: 47000, estado: "JALISCO", municipio: "GUADALAJARA", integrantes: 4, municipio_coincide: false },
+      ];
+      if (fn === "revision_retirar_partidas") return { retiradas: 1, reemplazos: args.p_reemplazo_refs.length + args.p_reemplazo_grupos.length, capital: 99000 };
+      return null;
+    },
+  });
+  ctx.ui = { ...ctx.ui, confirmar: async () => true };
+  const c = cont();
+  await (await import("../modulos/revision/revision.js")).default.montar(c, ctx);
+  fila(c, "V-RET").click();
+  [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Retirar de la base")).click();
+  await esperar(5);
+  [...document.querySelectorAll(".velo button")].find((b) => b.textContent.includes("Restitución manual")).click();
+  await esperar(5);
+  const chks = [...document.querySelectorAll(".velo tbody input[type='checkbox']")];
+  chks.forEach((chk) => chk.click());
+  [...document.querySelectorAll(".velo button")].find((b) => b.textContent.includes("Retirar y sustituir")).click();
+  await esperar(5);
+
+  assert.deepEqual(llamadas.find(([fn]) => fn === "revision_retirar_partidas")[1], {
+    p_id: "VTA-0312", p_refs: ["V-RET"], p_grupos: [], p_motivo: "promesa",
+    p_reemplazo_refs: ["J-1"], p_reemplazo_grupos: ["G-2"],
   });
 });
 
