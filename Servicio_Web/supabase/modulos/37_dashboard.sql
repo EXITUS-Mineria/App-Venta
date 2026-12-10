@@ -66,21 +66,53 @@ begin
                         extract(year from coalesce(f.fecha_venta, f.fecha_propuesta, f.actualizado))::integer) a
           from public.funnel_ventas f
          where public.funnel_puede_ver(f.folio)
+           and (p_anio is null
+                or coalesce(substring(f.mes from '(20\d\d)')::integer,
+                            extract(year from coalesce(f.fecha_venta, f.fecha_propuesta, f.actualizado))::integer) = p_anio)
+    ), geo_detalle as (
+        select d.id_propuesta,
+               nullif(trim(coalesce(j.estado, g.estado, d.datos ->> 'Estado', '')), '') as est,
+               nullif(trim(coalesce(j.municipio, g.municipio, d.datos ->> 'Municipio', '')), '') as mun,
+               sum(coalesce(d.npendingk, 0)) as cap
+          from public.propuesta_detalle d
+          left join public.cartera_jyp j on d.tipo_cartera = 'JyP' and j.vreference = d.vreference
+          left join public.cartera_grupal g on d.tipo_cartera = 'Grupal' and g.vgroupid = d.vgroupid and g.vreference = d.vreference
+         where d.id_propuesta in (select distinct v.id_propuesta from v where v.id_propuesta is not null)
+         group by 1, 2, 3
+    ), geo as (
+        select gd.id_propuesta,
+               string_agg(distinct initcap(lower(gd.est)), ', ') filter (where gd.est is not null) as estados,
+               string_agg(distinct gd.mun, ', ') filter (where gd.mun is not null) as munis,
+               (array_agg(gd.est order by gd.cap desc nulls last) filter (where gd.est is not null))[1] as estado_principal
+          from geo_detalle gd
+         group by gd.id_propuesta
+    ), v_geo as (
+        select v.*,
+               coalesce(nullif(trim(v.estado), ''), g.estados) as estado_ef,
+               coalesce(nullif(trim(v.municipios), ''), left(g.munis, 300)) as muni_ef,
+               coalesce(nullif(trim(v.estado), ''), g.estado_principal, g.estados) as estado_zona
+          from v
+          left join geo g on g.id_propuesta = v.id_propuesta
     )
-    select v.folio, v.a, v.m, v.comprador, coalesce(v.capital, 0), coalesce(v.monto_venta, 0),
-           v.estado, v.municipios,
-           coalesce(z.zona, 'Sin zona'),
-           case when v.tipo ilike '%grupal%' then 'Grupal' when v.tipo ilike '%dual%' then 'Dual'
-                when v.tipo ~* '(j\s*&\s*p|jyp|j y p)' then 'JyP' else coalesce(nullif(v.tipo, ''), 'Sin tipo') end,
-           v.estatus_venta, v.fecha_propuesta, v.fecha_venta,
-           coalesce(nullif(trim(p.nombre), ''), v.vendedor, 'Sin vendedor'), v.vendedor_user,
-           v.vendedor_user is not distinct from auth.uid(),
-           v.estatus_md, v.estatus_control_doc, v.estatus_juridico, v.estatus_final
-      from v
-      left join public.perfiles p on p.user_id = v.vendedor_user
-      left join public.zonas_estado z on z.estado_n = upper(public._sin_acentos(regexp_replace(trim(coalesce(v.estado, '')), '\s+', ' ', 'g')))
-     where p_anio is null or v.a = p_anio
-     order by v.a, v.m, v.folio;
+    select vg.folio, vg.a, vg.m, vg.comprador, coalesce(vg.capital, 0), coalesce(vg.monto_venta, 0),
+           vg.estado_ef, vg.muni_ef,
+           coalesce((
+               select z.zona
+                 from unnest(regexp_split_to_array(coalesce(vg.estado_zona, ''), '\s*[,;/]\s*')) with ordinality as e(txt, ord)
+                 join public.zonas_estado z
+                   on z.estado_n = upper(public._sin_acentos(regexp_replace(trim(coalesce(e.txt, '')), '\s+', ' ', 'g')))
+                order by e.ord
+                limit 1
+           ), 'Sin zona'),
+           case when vg.tipo ilike '%grupal%' then 'Grupal' when vg.tipo ilike '%dual%' then 'Dual'
+                when vg.tipo ~* '(j\s*&\s*p|jyp|j y p)' then 'JyP' else coalesce(nullif(vg.tipo, ''), 'Sin tipo') end,
+           vg.estatus_venta, vg.fecha_propuesta, vg.fecha_venta,
+           coalesce(nullif(trim(p.nombre), ''), vg.vendedor, 'Sin vendedor'), vg.vendedor_user,
+           vg.vendedor_user is not distinct from auth.uid(),
+           vg.estatus_md, vg.estatus_control_doc, vg.estatus_juridico, vg.estatus_final
+      from v_geo vg
+      left join public.perfiles p on p.user_id = vg.vendedor_user
+     order by vg.a, vg.m, vg.folio;
 end $$;
 
 create or replace function public.dashboard_metas_lista()
