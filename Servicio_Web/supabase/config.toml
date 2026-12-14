@@ -1,0 +1,27 @@
+# ============================================================
+# Configuración del CLI de Supabase (sólo para desplegar funciones).
+# NO confundir con ..\config.toml, que es la configuración pública que
+# sirve el sitio (URL + anon key) y no la lee el CLI.
+#
+# Uso:
+#   cd Servicio_Web
+#   npx supabase@latest link --project-ref vwlfxkaxiduvolbvdmmg
+#   npx supabase@latest functions deploy enviar-push
+#   npx supabase@latest functions deploy enviar-propuesta
+#
+# El esquema de la base NO se administra con el CLI: se aplica con
+# CARGAR_SUPABASE.bat (00_nucleo.sql + supabase/modulos/*.sql en orden).
+# ============================================================
+project_id = "vwlfxkaxiduvolbvdmmg"
+
+# enviar-push la dispara un Database Webhook, que no manda JWT de usuario.
+# La función se protege sola: cabecera x-webhook-secret o la secret key del
+# proyecto (apikey / Authorization). Con esto el deploy ya no requiere el
+# flag --no-verify-jwt.
+[functions.enviar-push]
+verify_jwt = false
+
+# enviar-propuesta la invoca el sitio con la sesión del usuario
+# (sb.functions.invoke), así que sí debe exigir JWT.
+[functions.enviar-propuesta]
+verify_jwt = true

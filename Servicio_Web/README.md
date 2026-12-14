@@ -156,8 +156,10 @@ la pestaña cerrada se usa Web Push; el envío corre en **Supabase**, no en Rail
 2. Pega la **Public Key** en `sitio/config.js` → `VAPID_PUBLIC_KEY` (si queda vacía, el push se omite y la campana sigue igual).
 3. Supabase › Edge Functions › **Secrets**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
    (`mailto:ti@dominio.com`) y, si usas un webhook HTTP genérico, `PUSH_WEBHOOK_SECRET` (cadena larga aleatoria).
-4. Despliega la función: `supabase functions deploy enviar-push --no-verify-jwt` (o desde el editor del
-   dashboard, desactivando *Verify JWT*).
+4. Despliega la función: `supabase functions deploy enviar-push`. Como `servicio_web/supabase/config.toml`
+   declara `functions.enviar-push.verify_jwt = false`, el despliegue por la integración de GitHub (y por el CLI)
+   ya no necesita el flag `--no-verify-jwt`; si usas el CLI sin config, añade `--no-verify-jwt`.
+   Desde el editor del dashboard, desactiva *Verify JWT*.
 5. Supabase › **Integrations › Webhooks** (en versiones anteriores: *Database › Webhooks*) → nueva:
    tabla `notificaciones`, evento **Insert**. La forma recomendada: tipo **Supabase Edge Functions** →
    `enviar-push` y **Add secret key** (la función valida con el secret key del proyecto). Con un webhook
