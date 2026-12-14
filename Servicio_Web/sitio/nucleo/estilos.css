@@ -287,6 +287,9 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .campana-archivar { background: none; border: 0; padding: 0 3px; margin: -3px -3px 0 0; line-height: 1; color: var(--tinta-3); font-size: 1.15rem; cursor: pointer; border-radius: 4px; }
 .campana-archivar:hover { background: var(--panel-2); color: var(--tinta); }
 .campana-vacio { padding: 20px; text-align: center; color: var(--tinta-3); }
+.campana-pie { padding: 9px 12px; border-top: 1px solid var(--linea-2); font-size: .89rem; }
+.campana-pie-ok { color: var(--tinta-3); }
+.campana-pie-aviso { margin-top: 6px; color: var(--tinta-2); font-size: .84rem; line-height: 1.35; }
 
 /* Estatus del flujo (etiquetas) */
 .estatus { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px; font-size: .86rem; font-weight: 500; white-space: nowrap;
