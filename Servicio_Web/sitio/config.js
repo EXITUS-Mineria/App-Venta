@@ -14,5 +14,5 @@ export const CONFIG = {
   // Pega aquí la "Public Key" y guarda la "Private Key" SÓLO como secreto
   // de la Edge Function (VAPID_PRIVATE_KEY). Si queda vacía, el push se omite
   // y la campana sigue funcionando con el sondeo normal.
-  VAPID_PUBLIC_KEY: "",
+  VAPID_PUBLIC_KEY: "BGurWpvER69alX3Gqw-dnQyMRU-O7KclNJVn6qyz9SPOt7Nf-oeoJOD7wdHbMAq5pINcHzOSmZvqO9ZneSLSKtE",
 };

@@ -115,6 +115,10 @@ function urlBase64ToUint8Array(base64String) {
 
 // Suscribe este navegador al push (si hay permiso y clave pública configurada)
 // y guarda la suscripción a nombre del usuario con sesión.
+// `pushActivo` indica que el aviso llegará por Web Push; mientras lo sea, la
+// campana no abre otra notificación en la pestaña (evita avisos duplicados).
+let pushActivo = false;
+
 async function suscribirPush() {
   try {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
@@ -134,12 +138,14 @@ async function suscribirPush() {
       p_auth: j.keys.auth,
       p_user_agent: navigator.userAgent,
     });
+    pushActivo = true;
   } catch { /* navegador sin push, permiso denegado o sin clave: se ignora */ }
 }
 
 // Al salir borra la suscripción para que los avisos no lleguen a otro usuario
 // que use el mismo equipo.
 async function desuscribirPush() {
+  pushActivo = false;
   try {
     if (!("serviceWorker" in navigator)) return;
     const reg = await navigator.serviceWorker.getRegistration();
@@ -291,10 +297,13 @@ function campana() {
   }
 
   // Muestra la notificación nativa del navegador (si el usuario dio permiso).
+  // Si el Web Push está activo, el Service Worker ya muestra el aviso y aquí no
+  // se duplica.
   function mostrarNotificacion(titulo, mensaje, enlace) {
+    if (pushActivo) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     try {
-      const aviso = new Notification(titulo, { body: mensaje, tag: "venta-cartera", icon: "favicon.ico" });
+      const aviso = new Notification(titulo, { body: mensaje, tag: "venta-cartera", icon: "/ico/favicon.ico" });
       aviso.onclick = () => {
         window.focus();
         if (enlace) location.hash = `#/${String(enlace).replace(/^#\//, "")}`;

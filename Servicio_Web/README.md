@@ -155,10 +155,14 @@ la pestaña cerrada se usa Web Push; el envío corre en **Supabase**, no en Rail
 1. Genera las claves VAPID una sola vez: `npx web-push generate-vapid-keys`.
 2. Pega la **Public Key** en `sitio/config.js` → `VAPID_PUBLIC_KEY` (si queda vacía, el push se omite y la campana sigue igual).
 3. Supabase › Edge Functions › **Secrets**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
-   (`mailto:ti@dominio.com`) y `PUSH_WEBHOOK_SECRET` (cadena larga aleatoria).
-4. Despliega la función: `supabase functions deploy enviar-push --no-verify-jwt` (la protege el secreto de cabecera).
-5. Supabase › **Database › Webhooks** → nueva: tabla `notificaciones`, evento **Insert**, HTTP `POST` a
-   `https://<PROJECT_REF>.supabase.co/functions/v1/enviar-push`, con cabecera `x-webhook-secret: <PUSH_WEBHOOK_SECRET>`.
+   (`mailto:ti@dominio.com`) y, si usas un webhook HTTP genérico, `PUSH_WEBHOOK_SECRET` (cadena larga aleatoria).
+4. Despliega la función: `supabase functions deploy enviar-push --no-verify-jwt` (o desde el editor del
+   dashboard, desactivando *Verify JWT*).
+5. Supabase › **Integrations › Webhooks** (en versiones anteriores: *Database › Webhooks*) → nueva:
+   tabla `notificaciones`, evento **Insert**. La forma recomendada: tipo **Supabase Edge Functions** →
+   `enviar-push` y **Add secret key** (la función valida con el secret key del proyecto). Con un webhook
+   HTTP genérico usa `https://<PROJECT_REF>.supabase.co/functions/v1/enviar-push` y la cabecera
+   `x-webhook-secret: <PUSH_WEBHOOK_SECRET>`.
 6. Aplica `supabase/modulos/70_web_push.sql` (lo hace `CARGAR_SUPABASE.bat`).
 
 Límites: en escritorio llega con el **navegador abierto** (aunque la pestaña esté cerrada); en Android
