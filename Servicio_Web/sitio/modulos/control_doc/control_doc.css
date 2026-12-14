@@ -43,3 +43,6 @@ tr.cd-det > td { background: var(--panel-2); padding: 14px; cursor: default; }
 .cd-val tr.cd-grupo td { font-weight: 600; }
 .cd-val tr.cd-integrante td { background: #FAFAFB; font-size: .88rem; }
 .cd-val tr.cd-integrante td:nth-child(4) { padding-left: 22px; }
+.cd-marca { min-width: 150px; }
+.cd-marca.si { border-color: var(--ok); color: var(--ok); }
+.cd-marca.no { border-color: var(--error); color: var(--error); }
