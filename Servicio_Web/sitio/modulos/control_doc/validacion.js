@@ -34,6 +34,17 @@ export function agruparPartidas(filas) {
   return out;
 }
 
+/** Aplica las marcas manuales (revisión por fuera) sobre lo que dice la base: manual manda. */
+export function aplicarMarcas(partidas, marcas) {
+  const m = new Map((marcas || []).map((x) => [x.vreference, x]));
+  return (partidas || []).map((p) => {
+    const x = m.get(p.vreference);
+    const auto = p.auto_expediente ?? p.con_expediente;
+    const manual = x && x.tiene !== null && x.tiene !== undefined ? x.tiene : null;
+    return { ...p, auto_expediente: auto, manual, marcado_por: x?.marcado_por || "", con_expediente: manual ?? auto };
+  });
+}
+
 /** Parte la selección de claves en refs (JyP) y grupos (Grupal) para cd_validar_propuesta. */
 export function separarClaves(claves) {
   const refs = [], grupos = [];
@@ -111,9 +122,11 @@ export async function porValidar(ctx, cuerpo) {
     abierto = f.id_propuesta;
     det.replaceChildren(h("div", { class: "nota" }, `Cargando ${f.id_propuesta}…`));
     let partidas;
-    try { partidas = (await ctx.rpc("cd_validacion_detalle", { p_id: f.id_propuesta })) || []; }
-    catch (e) { det.replaceChildren(h("div", { class: "nota" }, e.message)); return; }
-    const items = agruparPartidas(partidas);
+    try {
+      const [d, m] = await Promise.all([ctx.rpc("cd_validacion_detalle", { p_id: f.id_propuesta }), ctx.rpc("cd_validacion_marcas_de", { p_id: f.id_propuesta })]);
+      partidas = aplicarMarcas(d || [], m || []);
+    } catch (e) { det.replaceChildren(h("div", { class: "nota" }, e.message)); return; }
+    let items = agruparPartidas(partidas);
     const editable = f.estatus === "EN CONTROL DOCUMENTAL" && puedeValidar(f);
     const quitar = new Set(items.filter((i) => !i.con_expediente).map((i) => i.clave));
     const sinBase = [...new Set(partidas.filter((p) => !p.base_cargada).map((p) => p.tipo))];
@@ -129,6 +142,25 @@ export async function porValidar(ctx, cuerpo) {
       if (btnAprobar) btnAprobar.textContent = q.length ? `Aprobar quitando ${numero(q.length)}` : "Aprobar venta";
     };
     const abiertos = new Set();
+    /** Marca a mano (revisión por fuera): tiene = true / false / null (volver a lo que diga la base). */
+    async function marcar(refs, tiene) {
+      try { await ctx.rpc("cd_marcar_expediente", { p_id: f.id_propuesta, p_refs: refs, p_tiene: tiene }); }
+      catch (e) { toast(e.message, "mal"); return; }
+      const ponerle = new Set(refs);
+      partidas = partidas.map((p) => (ponerle.has(p.vreference) ? { ...p, manual: tiene, marcado_por: ctx.perfil.nombre || "tú", con_expediente: tiene ?? p.auto_expediente } : p));
+      const antes = new Map(items.map((i) => [i.clave, i.con_expediente]));
+      items = agruparPartidas(partidas);
+      // Ajusta «Quitar» sólo en lo que cambió de resultado
+      for (const i of items) if (antes.get(i.clave) !== i.con_expediente) (i.con_expediente ? quitar.delete(i.clave) : quitar.add(i.clave));
+      pintarFilas(); pintarTotales();
+    }
+    const marcaSel = (refs, valor, titulo) => (editable
+      ? h("select", { class: `campo campo-chico cd-marca ${valor === true ? "si" : valor === false ? "no" : ""}`, title: titulo, onclick: (e) => e.stopPropagation(),
+        onchange: (e) => marcar(refs, e.target.value === "" ? null : e.target.value === "si") },
+        h("option", { value: "", selected: valor === null || valor === undefined }, "Según base"),
+        h("option", { value: "si", selected: valor === true }, "✔ Tiene expediente"),
+        h("option", { value: "no", selected: valor === false }, "✖ No tiene"))
+      : (valor === true ? "✔ Marcado: tiene" : valor === false ? "✖ Marcado: no tiene" : "Según base"));
     const resultado = (ok, txt) => h("span", { class: ok ? "cd-val-ok" : "cd-val-no" }, ok ? "✔ Con expediente" : (txt || "✖ Sin expediente"));
     const filaItem = (i) => {
       const chk = h("input", { type: "checkbox", checked: quitar.has(i.clave), disabled: !editable, title: "Quitar de la venta",
@@ -147,7 +179,11 @@ export async function porValidar(ctx, cuerpo) {
         h("td", {}, chk), h("td", {}, i.tipo), h("td", {}, i.vgroupid || ""), h("td", {}, toggle),
         h("td", {}, grupo ? "" : i.nombre), h("td", {}, [i.estado, i.municipio].filter(Boolean).join(" · ")),
         h("td", { class: "num" }, dinero(i.capital)),
-        h("td", {}, grupo ? "" : i.expediente_base), h("td", {}, base), h("td", {}, res))];
+        h("td", {}, grupo ? "" : i.expediente_base), h("td", {}, base),
+        h("td", {}, grupo ? marcaSel(i.integrantes.map((m) => m.vreference).filter(Boolean),
+          i.integrantes.every((m) => m.manual === true) ? true : i.integrantes.every((m) => m.manual === false) ? false : null, "Marcar todo el grupo")
+          : marcaSel([i.vreference], i.manual, i.marcado_por ? `Marcó ${i.marcado_por}` : "Revisión por fuera")),
+        h("td", {}, res))];
       if (grupo && abierto) {
         for (const m of i.integrantes) {
           filas.push(h("tr", { class: `cd-integrante ${quitar.has(i.clave) ? "cd-val-quitar" : ""}` },
@@ -155,6 +191,7 @@ export async function porValidar(ctx, cuerpo) {
             h("td", {}, m.nombre || ""), h("td", {}, [m.estado, m.municipio].filter(Boolean).join(" · ")),
             h("td", { class: "num" }, dinero(m.capital)), h("td", {}, m.expediente_base || ""),
             h("td", {}, m.en_base_expedientes ? (m.expediente_texto || "Sí") : (m.base_cargada ? "No está" : "—")),
+            h("td", {}, marcaSel([m.vreference], m.manual, m.marcado_por ? `Marcó ${m.marcado_por}` : "Revisión por fuera")),
             h("td", {}, resultado(m.con_expediente))));
         }
       }
@@ -203,7 +240,7 @@ export async function porValidar(ctx, cuerpo) {
       sinBase.length ? h("p", { class: "aviso" }, `No hay base de expedientes de ${sinBase.join(" y ")}: se usa la columna «Expediente» de la base de venta. El gerente la sube en «Base de expedientes».`) : null,
       h("div", { class: "fila-acciones" }, totales, btnGrupos),
       h("div", { class: "tabla-envoltura" }, h("table", { class: "tabla" },
-        h("thead", {}, h("tr", {}, ...["Quitar", "Tipo", "Grupo", "vReference / integrantes", "Cliente", "Estado · Municipio", "Capital", "Expediente (base venta)", "Base de expedientes", "Resultado"].map((x) => h("th", {}, x)))),
+        h("thead", {}, h("tr", {}, ...["Quitar", "Tipo", "Grupo", "vReference / integrantes", "Cliente", "Estado · Municipio", "Capital", "Expediente (base venta)", "Base de expedientes", "Revisión manual", "Resultado"].map((x) => h("th", {}, x)))),
         tbody)),
       editable ? comentario : null, acciones));
     pintarFilas(); pintarTotales();
@@ -214,7 +251,8 @@ export async function porValidar(ctx, cuerpo) {
     const filas2 = items.flatMap((i) => i.integrantes.map((p) => ({
       Venta: f.id_propuesta, Tipo: p.tipo, vGroupId: p.vgroupid || "", vReference: p.vreference || "", Cliente: p.nombre || "",
       Estado: p.estado, Municipio: p.municipio, Capital: p.capital, "Expediente base venta": p.expediente_base,
-      "En base de expedientes": p.en_base_expedientes ? "Sí" : "No", "Expediente (base CD)": p.expediente_texto, Resultado: p.con_expediente ? "Con expediente" : "Sin expediente" })));
+      "En base de expedientes": p.en_base_expedientes ? "Sí" : "No", "Expediente (base CD)": p.expediente_texto,
+      "Revision manual": p.manual === true ? "Tiene" : p.manual === false ? "No tiene" : "", "Marco": p.marcado_por || "", Resultado: p.con_expediente ? "Con expediente" : "Sin expediente" })));
     ctx.ui.descargarCSV(`${f.id_propuesta}_validacion_expedientes.csv`, Object.keys(filas2[0] || { Venta: "" }), filas2);
   }
 

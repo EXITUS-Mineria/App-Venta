@@ -1464,3 +1464,43 @@ test("Control documental: en la venta a validar cada grupo se abre y cierra para
   [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Abrir todos los grupos")).click();
   assert.equal(c.querySelectorAll("tr.cd-integrante").length, 2);
 });
+
+test("Control documental: si no está en la base, el analista marca a mano cada crédito o integrante", async () => {
+  const { aplicarMarcas } = await import("../modulos/control_doc/validacion.js");
+  const p = aplicarMarcas([{ vreference: "R1", con_expediente: false }, { vreference: "R2", con_expediente: true }],
+    [{ vreference: "R1", tiene: true, marcado_por: "Ana" }]);
+  assert.equal(p[0].con_expediente, true); assert.equal(p[0].manual, true); assert.equal(p[0].auto_expediente, false);
+  assert.equal(p[1].con_expediente, true); assert.equal(p[1].manual, null);
+
+  const llam = [];
+  const ctx = await ctxMontaje({ perfil: { rol: "control_doc", user_id: "u-a" }, rpc: (fn, a) => {
+    llam.push([fn, a]);
+    if (fn === "cd_por_validar") return [{ id_propuesta: "VTA-0600", estatus: "EN CONTROL DOCUMENTAL", usuario: "S", partidas: 2, capital: 30, cd_analista: "u-a" }];
+    if (fn === "cd_validacion_detalle") return [
+      { tipo: "JyP", vreference: "J1", nombre: "PEPE", capital: 100, con_expediente: false, en_base_expedientes: false, base_cargada: false },
+      { tipo: "Grupal", vgroupid: "G1", vreference: "GE1", nombre: "ANA", capital: 10, con_expediente: false, base_cargada: false },
+      { tipo: "Grupal", vgroupid: "G1", vreference: "GE2", nombre: "LUIS", capital: 20, con_expediente: false, base_cargada: false }];
+    if (fn === "cd_validacion_marcas_de") return [];
+    if (fn === "cd_marcar_expediente") return a.p_refs.length;
+    return [];
+  } });
+  const c = cont();
+  await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
+  await esperar(10);
+  [...c.querySelectorAll("button")].find((b) => b.textContent === "Validar").click();
+  await esperar(10);
+  assert.ok(c.textContent.includes("✖ 2 se quitan"));
+  // Marca el crédito JyP como «tiene expediente»
+  const selJ = c.querySelector("select.cd-marca");
+  selJ.value = "si"; selJ.dispatchEvent(new window.Event("change"));
+  await esperar(10);
+  assert.deepEqual(llam.find(([fn]) => fn === "cd_marcar_expediente")[1], { p_id: "VTA-0600", p_refs: ["J1"], p_tiene: true });
+  assert.ok(c.textContent.includes("✖ 1 se quitan"), "el JyP ya no se quita");
+  // Abre el grupo y marca cada integrante
+  c.querySelector(".cd-grupo-toggle").click();
+  for (const sel of [...c.querySelectorAll("tr.cd-integrante select.cd-marca")]) {
+    sel.value = "si"; sel.dispatchEvent(new window.Event("change")); await esperar(5);
+  }
+  assert.ok(c.textContent.includes("✔ 2 partidas quedan"));
+  assert.ok(!c.textContent.includes("se quitan sin expediente"));
+});
