@@ -109,7 +109,7 @@ export default {
         }, "🛠 Restaurar")
       : null;
     const btnRechazar = h("button", { class: "btn btn-secundario", disabled: true, onclick: () => revisar(false) }, "✖ Rechazar");
-    const btnAprobar = h("button", { class: "btn btn-marca", disabled: true, onclick: () => revisar(true) }, "✔ Aprobar");
+    const btnAprobar = h("button", { class: "btn btn-marca", disabled: true, onclick: () => revisar(true) }, "✔ Aprobar → Control documental");
     const btnCuentas = h("button", {
       class: "btn btn-secundario", disabled: true, title: "Referencias para preguntar si siguen disponibles para venta",
       onclick: async () => {
@@ -487,8 +487,8 @@ export default {
       if (aprobar) {
         if (!(await confirmar("Aprobar propuesta",
           `${actual.id_propuesta}\nCapital: ${dinero(actual.capital)}\nValor de venta: ${dinero(actual.valor_venta)}\n\n` +
-          "Se avisará al auxiliar de venta para que genere la sub base.", "Aprobar"))) return;
-        comentario = await pedirTexto("Comentario", "Comentario para el vendedor y el auxiliar (opcional):");
+          "Pasa a Control documental para validar que los créditos tengan expediente; al aprobar ellos, le cae al auxiliar de venta.", "Aprobar"))) return;
+        comentario = await pedirTexto("Comentario", "Comentario para el vendedor y Control documental (opcional):");
         if (comentario === null) return;
       } else {
         comentario = await pedirTexto("Rechazar propuesta",
@@ -498,7 +498,7 @@ export default {
       }
       try {
         await ctx.rpc("revisar_propuesta", { p_id: actual.id_propuesta, p_aprobar: aprobar, p_comentario: comentario });
-        toast(`${actual.id_propuesta} ${aprobar ? "aprobada" : "rechazada"}.`, "bien");
+        toast(aprobar ? `${actual.id_propuesta} aprobada: pasa a Control documental para validar expedientes.` : `${actual.id_propuesta} rechazada.`, "bien", 6000);
         actual = null;
       } catch (e) { toast(e.message, "mal", 8000); }
       ctx.refrescarAvisos();

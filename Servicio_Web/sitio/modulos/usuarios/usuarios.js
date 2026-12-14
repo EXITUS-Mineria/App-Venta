@@ -9,7 +9,8 @@ const ROLES = [
   ["vendedor", "Vendedor"],
   ["validador", "Validador (maestro)"],
   ["auxiliar", "Auxiliar de venta"],
-  ["control_doc", "Control documental"],
+  ["gerente_cd", "Gerente de control documental (asigna y valida expedientes, sube base de expedientes)"],
+  ["control_doc", "Analista de control documental (valida las ventas que le asignan)"],
   ["admin", "Administrador"],
   ["gerente", "Gerente de venta (todo menos bases, usuarios, sub bases y brokers)"],
   ["comprador", "Comprador (portal)"],   // se da de alta en el módulo Compradores

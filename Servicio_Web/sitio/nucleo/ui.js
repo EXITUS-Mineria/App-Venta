@@ -29,7 +29,7 @@ export const dias = (n) => (n === null || n === undefined || n === "" || isNaN(n
 export const fecha = (t) => (t ? new Date(t).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "");
 
 /** Pastilla de estatus de propuesta */
-const CLASE_ESTATUS = { "EN REVISIÓN": "revision", APROBADA: "aprobada", "EN VENTA": "venta", APARTADA: "venta",
+const CLASE_ESTATUS = { "EN REVISIÓN": "revision", "EN CONTROL DOCUMENTAL": "control", APROBADA: "aprobada", "EN VENTA": "venta", APARTADA: "venta",
   RECHAZADA: "rechazada", "EN CONFLICTO": "conflicto", LIBERADA: "liberada" };
 export const pastillaEstatus = (e) => h("span", { class: `estatus ${CLASE_ESTATUS[e] || ""}` }, e || "");
 

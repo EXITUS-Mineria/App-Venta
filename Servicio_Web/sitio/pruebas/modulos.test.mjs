@@ -1180,9 +1180,11 @@ test("Control documental: bandeja, detalle debajo de la venta con alertas y conf
     }
   });
   const mod = (await import("../modulos/control_doc/control_doc.js")).default;
-  assert.deepEqual(mod.roles, ["control_doc", "auxiliar"]);
+  assert.deepEqual(mod.roles, ["control_doc", "gerente_cd", "auxiliar"]);
   const c = cont();
   await mod.montar(c, ctx);
+  await esperar(5);
+  [...c.querySelectorAll("button")].find((b) => b.textContent === "Ventas por revisar").click();
   await esperar(5);
   const tr = fila(c, "VTA-0300");
   tr.querySelector("td").dispatchEvent(new window.Event("click", { bubbles: true }));
@@ -1358,6 +1360,8 @@ test("Control documental: créditos y pagarés a entregar y los que regresan", a
   const c = cont();
   await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
   await esperar(5);
+  [...c.querySelectorAll("button")].find((b) => b.textContent === "Ventas por revisar").click();
+  await esperar(5);
   assert.ok(!c.textContent.includes("Subir bases"), "el gerente no sube bases");
   assert.ok(fila(c, "VTA-0500").textContent.includes("4 entregar") && fila(c, "VTA-0500").textContent.includes("3 regresan"));
   c.remove();
@@ -1397,4 +1401,26 @@ test("Visor: abre el documento dentro del sistema, pasa al siguiente y cierra", 
     assert.ok(!document.body.classList.contains("sin-scroll"));
     v.cerrar();
   } finally { globalThis.fetch = fetchOriginal; URL.createObjectURL = createObj; URL.revokeObjectURL = revoke; }
+});
+
+// ---------- Validación de expedientes por Control documental (59) ----------
+test("Control documental: agrupa Grupal por grupo, separa claves y lee la base de expedientes", async () => {
+  const { agruparPartidas, separarClaves, extraerExpedientes } = await import("../modulos/control_doc/validacion.js");
+  const items = agruparPartidas([
+    { tipo: "JyP", vreference: "R1", capital: 100, con_expediente: true },
+    { tipo: "JyP", vreference: "R2", capital: 50, con_expediente: false },
+    { tipo: "Grupal", vgroupid: "G1", vreference: "a", capital: 10, con_expediente: true },
+    { tipo: "Grupal", vgroupid: "G1", vreference: "b", capital: 20, con_expediente: false },
+  ]);
+  assert.equal(items.length, 3);
+  const g = items.find((i) => i.tipo === "Grupal");
+  assert.equal(g.clave, "G:G1"); assert.equal(g.capital, 30); assert.equal(g.con_expediente, false); assert.equal(g.sin, 1);
+  assert.deepEqual(separarClaves(["J:R2", "G:G1"]), { refs: ["R2"], grupos: ["G1"] });
+  const filas = extraerExpedientes([["vReference", "Grupo", "Estatus Expediente"], ["R1", "", "Con expediente"], ["", "G1", "Sin expediente"], ["", "", ""]]);
+  assert.deepEqual(filas, [{ vreference: "R1", vgroupid: "", expediente: "Con expediente" }, { vreference: "", vgroupid: "G1", expediente: "Sin expediente" }]);
+});
+
+test("Control documental: el estatus EN CONTROL DOCUMENTAL tiene pastilla propia", async () => {
+  const ui = await import("../nucleo/ui.js");
+  assert.match(ui.pastillaEstatus("EN CONTROL DOCUMENTAL").className, /control/);
 });
