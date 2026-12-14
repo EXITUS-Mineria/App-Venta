@@ -270,6 +270,7 @@ function campana() {
   let reloj = null;            // propio de esta campana: no lo comparte otra sesión
   let verArchivados = false;   // false = sólo pendientes (no leídas); true = sólo archivadas (leídas)
   let maxIdConocido = null;    // para detectar avisos nuevos y lanzar la notificación nativa
+  let avisoNotif = "";         // mensaje cuando el navegador bloqueó las notificaciones
 
   async function refrescar() {
     try { datos = (await rpc("mis_notificaciones", { p_limite: 30 })) || []; } catch { return; }
@@ -327,10 +328,45 @@ function campana() {
     await refrescar();
   }
 
+  // Pie de la lista: botón para activar/desbloquear las notificaciones del navegador.
+  function pieNotificaciones() {
+    if (!("Notification" in window)) return null;
+    if (Notification.permission === "granted") return h("span", { class: "campana-pie-ok" }, "Notificaciones activadas");
+    const texto = Notification.permission === "denied" ? "Notificaciones bloqueadas" : "Activar notificaciones";
+    return h("div", {},
+      h("button", {
+        class: "campana-filtro",
+        onclick: (e) => { e.stopPropagation(); activarNotificaciones(); },
+      }, texto),
+      avisoNotif ? h("div", { class: "campana-pie-aviso" }, avisoNotif) : null);
+  }
+
+  // Pide el permiso (si no se ha decidido) o re-suscribe el push (si ya se concedió).
+  // Si el navegador lo bloqueó antes, no se puede volver a preguntar: se indica cómo activarlo.
+  async function activarNotificaciones() {
+    if (!("Notification" in window)) return;
+    if (Notification.permission === "denied") {
+      avisoNotif = "El navegador bloqueó las notificaciones. Ábrelas con el candado junto a la dirección, permite «Notificaciones» y recarga la página.";
+      pintar();
+      return;
+    }
+    avisoNotif = "";
+    if (Notification.permission === "default") {
+      try {
+        const r = await Notification.requestPermission();
+        if (r === "granted") await suscribirPush();
+      } catch { /* ignorar */ }
+    } else {
+      await suscribirPush();
+    }
+    pintar();
+  }
+
   function pintar() {
     const visibles = verArchivados ? datos.filter((n) => n.leida) : datos.filter((n) => !n.leida);
     const sinLeer = Number(datos[0]?.sin_leer || 0);
     const hayArchivados = datos.some((n) => n.leida);
+    const pie = pieNotificaciones();
 
     lista.replaceChildren(
       h("div", { class: "campana-enc" },
@@ -364,7 +400,8 @@ function campana() {
           }, "×") : null),
         n.mensaje ? h("div", {}, n.mensaje) : null,
         h("small", {}, ui.fecha(n.creada))))
-        : [h("div", { class: "campana-vacio" }, verArchivados ? "Sin avisos archivados" : "Sin avisos pendientes")]));
+        : [h("div", { class: "campana-vacio" }, verArchivados ? "Sin avisos archivados" : "Sin avisos pendientes")]),
+      ...(pie ? [pie] : []));
   }
   function ocultar() { lista.hidden = true; boton.setAttribute("aria-expanded", "false"); }
   // Coloca la lista (fija en el viewport) justo debajo y alineada a la derecha del botón.
