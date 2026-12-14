@@ -1439,3 +1439,28 @@ test("Control documental: el analista sólo ve sus ventas asignadas (ni dashboar
   const fun = (await import("../modulos/funnel/funnel.js")).default;
   assert.ok(!dash.roles.includes("control_doc") && !fun.roles.includes("control_doc"));
 });
+
+test("Control documental: en la venta a validar cada grupo se abre y cierra para ver sus integrantes", async () => {
+  const ctx = await ctxMontaje({ perfil: { rol: "control_doc", user_id: "u-a" }, rpc: (fn) => {
+    if (fn === "cd_por_validar") return [{ id_propuesta: "VTA-0500", estatus: "EN CONTROL DOCUMENTAL", usuario: "S", partidas: 1, capital: 30, cd_analista: "u-a", analista: "A" }];
+    if (fn === "cd_validacion_detalle") return [
+      { tipo: "Grupal", vgroupid: "G1", vreference: "GE1", nombre: "ANA", capital: 10, con_expediente: true, en_base_expedientes: true, expediente_texto: "Físico", base_cargada: true },
+      { tipo: "Grupal", vgroupid: "G1", vreference: "GE2", nombre: "LUIS", capital: 20, con_expediente: false, en_base_expedientes: false, base_cargada: true }];
+    return [];
+  } });
+  const c = cont();
+  await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
+  await esperar(10);
+  [...c.querySelectorAll("button")].find((b) => b.textContent === "Validar").click();
+  await esperar(10);
+  assert.equal(c.querySelectorAll("tr.cd-integrante").length, 0, "cerrado al inicio");
+  const tog = c.querySelector(".cd-grupo-toggle");
+  assert.ok(tog.textContent.includes("2 integrantes"));
+  tog.click();
+  assert.equal(c.querySelectorAll("tr.cd-integrante").length, 2);
+  assert.ok(c.textContent.includes("LUIS") && c.textContent.includes("GE2"));
+  c.querySelector(".cd-grupo-toggle").click();
+  assert.equal(c.querySelectorAll("tr.cd-integrante").length, 0, "se cierra");
+  [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Abrir todos los grupos")).click();
+  assert.equal(c.querySelectorAll("tr.cd-integrante").length, 2);
+});

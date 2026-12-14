@@ -128,22 +128,47 @@ export async function porValidar(ctx, cuerpo) {
         q.length ? h("span", { class: "cd-val-no" }, `✖ ${numero(q.length)} se quitan sin expediente · ${dinero(capQ)}`) : null);
       if (btnAprobar) btnAprobar.textContent = q.length ? `Aprobar quitando ${numero(q.length)}` : "Aprobar venta";
     };
+    const abiertos = new Set();
+    const resultado = (ok, txt) => h("span", { class: ok ? "cd-val-ok" : "cd-val-no" }, ok ? "✔ Con expediente" : (txt || "✖ Sin expediente"));
     const filaItem = (i) => {
       const chk = h("input", { type: "checkbox", checked: quitar.has(i.clave), disabled: !editable, title: "Quitar de la venta",
-        onchange: (e) => { if (e.target.checked) quitar.add(i.clave); else quitar.delete(i.clave); pintarTotales(); } });
-      const res = i.con_expediente ? h("span", { class: "cd-val-ok" }, "✔ Con expediente")
-        : h("span", { class: "cd-val-no" }, i.tipo === "Grupal" ? `✖ ${numero(i.sin)} de ${numero(i.integrantes.length)} sin expediente` : "✖ Sin expediente");
-      const base = i.tipo === "Grupal"
+        onchange: (e) => { if (e.target.checked) quitar.add(i.clave); else quitar.delete(i.clave); pintarFilas(); pintarTotales(); } });
+      const grupo = i.tipo === "Grupal";
+      const res = grupo && !i.con_expediente ? resultado(false, `✖ ${numero(i.sin)} de ${numero(i.integrantes.length)} sin expediente`) : resultado(i.con_expediente);
+      const base = grupo
         ? `${numero(i.integrantes.filter((x) => x.en_base_expedientes).length)} de ${numero(i.integrantes.length)} en base`
         : (i.en_base_expedientes ? (i.expediente_texto || "Sí") : (i.base_cargada ? "No está" : "—"));
-      return h("tr", { class: quitar.has(i.clave) ? "cd-val-quitar" : "" },
-        h("td", {}, chk), h("td", {}, i.tipo), h("td", {}, i.vgroupid || ""), h("td", {}, i.tipo === "Grupal" ? `${numero(i.integrantes.length)} integrantes` : i.vreference),
-        h("td", {}, i.tipo === "Grupal" ? (i.integrantes[0]?.nombre || "") : i.nombre), h("td", {}, [i.estado, i.municipio].filter(Boolean).join(" · ")),
+      const abierto = abiertos.has(i.clave);
+      const toggle = grupo ? h("button", { class: "cd-grupo-toggle", type: "button", "aria-expanded": String(abierto),
+        title: abierto ? "Cerrar integrantes" : "Ver integrantes",
+        onclick: () => { abierto ? abiertos.delete(i.clave) : abiertos.add(i.clave); pintarFilas(); } },
+        `${abierto ? "▾" : "▸"} ${numero(i.integrantes.length)} integrantes`) : i.vreference;
+      const filas = [h("tr", { class: [quitar.has(i.clave) ? "cd-val-quitar" : "", grupo ? "cd-grupo" : ""].join(" ") },
+        h("td", {}, chk), h("td", {}, i.tipo), h("td", {}, i.vgroupid || ""), h("td", {}, toggle),
+        h("td", {}, grupo ? "" : i.nombre), h("td", {}, [i.estado, i.municipio].filter(Boolean).join(" · ")),
         h("td", { class: "num" }, dinero(i.capital)),
-        h("td", {}, i.tipo === "Grupal" ? (i.integrantes[0]?.expediente_base || "") : i.expediente_base), h("td", {}, base), h("td", {}, res));
+        h("td", {}, grupo ? "" : i.expediente_base), h("td", {}, base), h("td", {}, res))];
+      if (grupo && abierto) {
+        for (const m of i.integrantes) {
+          filas.push(h("tr", { class: `cd-integrante ${quitar.has(i.clave) ? "cd-val-quitar" : ""}` },
+            h("td", {}), h("td", { class: "nota" }, "Integrante"), h("td", {}), h("td", {}, m.vreference || ""),
+            h("td", {}, m.nombre || ""), h("td", {}, [m.estado, m.municipio].filter(Boolean).join(" · ")),
+            h("td", { class: "num" }, dinero(m.capital)), h("td", {}, m.expediente_base || ""),
+            h("td", {}, m.en_base_expedientes ? (m.expediente_texto || "Sí") : (m.base_cargada ? "No está" : "—")),
+            h("td", {}, resultado(m.con_expediente))));
+        }
+      }
+      return filas;
     };
     const tbody = h("tbody");
-    const pintarFilas = () => tbody.replaceChildren(...items.map(filaItem));
+    const pintarFilas = () => tbody.replaceChildren(...items.flatMap(filaItem));
+    const hayGrupos = items.some((i) => i.tipo === "Grupal");
+    const btnGrupos = hayGrupos ? h("button", { class: "btn btn-secundario btn-chico", type: "button", onclick: () => {
+      const todos = items.filter((i) => i.tipo === "Grupal").every((i) => abiertos.has(i.clave));
+      items.filter((i) => i.tipo === "Grupal").forEach((i) => (todos ? abiertos.delete(i.clave) : abiertos.add(i.clave)));
+      btnGrupos.textContent = todos ? "▸ Abrir todos los grupos" : "▾ Cerrar todos los grupos";
+      pintarFilas();
+    } }, "▸ Abrir todos los grupos") : null;
 
     let btnAprobar = null;
     const acciones = editable ? h("div", { class: "fila-acciones" },
@@ -176,9 +201,9 @@ export async function porValidar(ctx, cuerpo) {
       h("h3", {}, `${f.id_propuesta} · ${f.usuario} · ${f.comprador || "sin comprador"}`),
       h("p", { class: "nota" }, `Aprobó el validador ${f.revisada_por || ""} el ${fecha(f.revisada_en)}. Vence ${fecha(f.vence)}.`),
       sinBase.length ? h("p", { class: "aviso" }, `No hay base de expedientes de ${sinBase.join(" y ")}: se usa la columna «Expediente» de la base de venta. El gerente la sube en «Base de expedientes».`) : null,
-      totales,
+      h("div", { class: "fila-acciones" }, totales, btnGrupos),
       h("div", { class: "tabla-envoltura" }, h("table", { class: "tabla" },
-        h("thead", {}, h("tr", {}, ...["Quitar", "Tipo", "Grupo", "vReference", "Cliente", "Estado · Municipio", "Capital", "Expediente (base venta)", "Base de expedientes", "Resultado"].map((x) => h("th", {}, x)))),
+        h("thead", {}, h("tr", {}, ...["Quitar", "Tipo", "Grupo", "vReference / integrantes", "Cliente", "Estado · Municipio", "Capital", "Expediente (base venta)", "Base de expedientes", "Resultado"].map((x) => h("th", {}, x)))),
         tbody)),
       editable ? comentario : null, acciones));
     pintarFilas(); pintarTotales();
