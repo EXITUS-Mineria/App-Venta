@@ -1,0 +1,10 @@
+-- ============================================================
+-- 62 · Cargas directas a BASE_JYP / BASE_GRUPAL (aplicada como app_venta_62_bases_directas_auto)
+-- Si la base se carga directo a la tabla (Python, SQL, importación) y no por «Subir bases»:
+--  - job pg_cron «bases-directas» cada 5 min: set statement_timeout = '20min'; select public.bases_detectar_directas()
+--  - _base_firma(tabla): firma = (n_tup_ins + n_tup_upd + n_tup_del):n_live_tup de pg_stat_user_tables
+--  - Publica cuando la firma cambió y ya está quieta (dos revisiones seguidas iguales) y no hay carga web en curso:
+--    cargar_cartera_desde_tablas(), registro en bases_cargas («carga directa a Supabase») y aviso a usuarios.
+--  - Firmas en config_app: base_firma_BASE_JYP / base_firma_BASE_GRUPAL {vista, publicada}.
+-- Ver la definición completa en la migración aplicada en Supabase.
+-- ============================================================
