@@ -206,41 +206,134 @@ function campana() {
   const cuenta = h("span", { class: "campana-cuenta", hidden: true });
   const lista = h("div", { class: "campana-lista", hidden: true });
   const boton = h("button", { class: "btn-barra campana", title: "Avisos", "aria-label": "Avisos", "aria-expanded": "false", onclick: (e) => { e.stopPropagation(); alternar(); } }, icono("campana"), cuenta);
-  const el = h("div", { class: "campana-caja" }, boton, lista);
+  const el = h("div", { class: "campana-caja" }, boton);
+  // La lista se monta directo en <body> para escapar del contexto de apilado de la barra
+  // (sticky) y no quedar por debajo de los paneles del módulo.
+  document.body.append(lista);
   let datos = [];
-  let reloj = null;   // propio de esta campana: no lo comparte otra sesión
+  let reloj = null;            // propio de esta campana: no lo comparte otra sesión
+  let verArchivados = false;   // false = sólo pendientes (no leídas); true = sólo archivadas (leídas)
+  let maxIdConocido = null;    // para detectar avisos nuevos y lanzar la notificación nativa
 
   async function refrescar() {
     try { datos = (await rpc("mis_notificaciones", { p_limite: 30 })) || []; } catch { return; }
-    const n = Number(datos[0]?.sin_leer || 0);
-    cuenta.hidden = n === 0; cuenta.textContent = n > 99 ? "99+" : n;
+    const sinLeer = Number(datos[0]?.sin_leer || 0);
+    cuenta.hidden = sinLeer === 0; cuenta.textContent = sinLeer > 99 ? "99+" : sinLeer;
+    avisarNativasNuevas();
     if (!lista.hidden) pintar();
   }
+
+  // Lanza una notificación nativa por cada lote de avisos nuevos (no en la primera carga).
+  function avisarNativasNuevas() {
+    const maxId = datos.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);
+    if (maxIdConocido === null) { maxIdConocido = maxId; return; }  // primera carga: no avisar lo ya existente
+    if (maxId <= maxIdConocido) return;
+    const nuevas = datos.filter((x) => Number(x.id) > maxIdConocido && !x.leida);
+    maxIdConocido = maxId;
+    if (nuevas.length) mostrarNotificacion(nuevas[0].titulo, nuevas[0].mensaje || "", nuevas[0].enlace);
+  }
+
+  // Muestra la notificación nativa del navegador (si el usuario dio permiso).
+  function mostrarNotificacion(titulo, mensaje, enlace) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    try {
+      const aviso = new Notification(titulo, { body: mensaje, tag: "venta-cartera", icon: "favicon.ico" });
+      aviso.onclick = () => {
+        window.focus();
+        if (enlace) location.hash = `#/${String(enlace).replace(/^#\//, "")}`;
+        aviso.close();
+      };
+    } catch { /* algunos contextos no permiten Notification */ }
+  }
+
+  // Pide permiso de notificaciones si todavía no se ha decidido.
+  function pedirPermiso() {
+    if (!("Notification" in window)) return;
+    if (Notification.permission !== "default") return;
+    try { Notification.requestPermission().catch(() => {}); } catch { /* ignorar */ }
+  }
+  // Respaldo: algunos navegadores exigen un gesto del usuario para mostrar el permiso.
+  function pedirPermisoAlClic() {
+    if (!("Notification" in window) || Notification.permission !== "default") {
+      document.removeEventListener("click", pedirPermisoAlClic, true);
+      return;
+    }
+    pedirPermiso();
+  }
+
+  async function archivar(ids) {
+    await rpc("marcar_notificaciones", { p_ids: ids }).catch(() => {});
+    await refrescar();
+  }
+
   function pintar() {
+    const visibles = verArchivados ? datos.filter((n) => n.leida) : datos.filter((n) => !n.leida);
+    const sinLeer = Number(datos[0]?.sin_leer || 0);
+    const hayArchivados = datos.some((n) => n.leida);
+
     lista.replaceChildren(
-      h("div", { class: "campana-enc" }, h("b", {}, "Avisos"),
-        h("a", { onclick: async () => { await rpc("marcar_notificaciones", { p_ids: null }).catch(() => {}); refrescar(); } }, "Marcar todo como leído")),
-      ...(datos.length ? datos.map((n) => h("div", {
-        class: `campana-item ${n.leida ? "" : "nueva"}`,
-        onclick: async () => {
-          if (!n.leida) await rpc("marcar_notificaciones", { p_ids: [n.id] }).catch(() => {});
-          ocultar();
-          if (n.enlace) location.hash = `#/${n.enlace.replace(/^#\//, "")}`;
-          refrescar();
+      h("div", { class: "campana-enc" },
+        h("b", {}, verArchivados ? "Avisos archivados" : "Avisos"),
+        h("div", { class: "campana-acciones" },
+          hayArchivados ? h("button", {
+            class: "campana-filtro",
+            onclick: (e) => { e.stopPropagation(); verArchivados = !verArchivados; pintar(); },
+          }, verArchivados ? "Ver pendientes" : "Ver archivados") : null,
+          (!verArchivados && sinLeer > 0) ? h("button", {
+            class: "campana-filtro",
+            onclick: (e) => { e.stopPropagation(); archivar(null); },
+          }, "Archivar todo") : null)),
+      ...(visibles.length
+        ? visibles.map((n) => h("div", {
+          class: `campana-item ${n.leida ? "leida" : "nueva"}`,
+          onclick: async () => {
+            if (!n.leida) await rpc("marcar_notificaciones", { p_ids: [n.id] }).catch(() => {});
+            ocultar();
+            if (n.enlace) location.hash = `#/${n.enlace.replace(/^#\//, "")}`;
+            refrescar();
+          },
         },
-      }, h("b", {}, n.titulo), n.mensaje ? h("div", {}, n.mensaje) : null, h("small", {}, ui.fecha(n.creada))))
-        : [h("div", { class: "campana-vacio" }, "Sin avisos")]));
+        h("div", { class: "campana-item-cab" },
+          h("b", {}, n.titulo),
+          !n.leida ? h("button", {
+            class: "campana-archivar",
+            title: "Archivar aviso",
+            "aria-label": "Archivar aviso",
+            onclick: (e) => { e.stopPropagation(); archivar([n.id]); },
+          }, "×") : null),
+        n.mensaje ? h("div", {}, n.mensaje) : null,
+        h("small", {}, ui.fecha(n.creada))))
+        : [h("div", { class: "campana-vacio" }, verArchivados ? "Sin avisos archivados" : "Sin avisos pendientes")]));
   }
   function ocultar() { lista.hidden = true; boton.setAttribute("aria-expanded", "false"); }
+  // Coloca la lista (fija en el viewport) justo debajo y alineada a la derecha del botón.
+  function colocarLista() {
+    const r = boton.getBoundingClientRect();
+    const ancho = Math.min(380, window.innerWidth - 16);
+    const derecha = Math.max(8, window.innerWidth - r.right);
+    lista.style.position = "fixed";
+    lista.style.top = `${Math.round(r.bottom + 8)}px`;
+    lista.style.right = `${Math.round(derecha)}px`;
+    lista.style.left = "auto";
+    lista.style.width = `${Math.round(ancho)}px`;
+  }
   function alternar() {
     lista.hidden = !lista.hidden;
     boton.setAttribute("aria-expanded", String(!lista.hidden));
-    if (!lista.hidden) pintar();
+    if (!lista.hidden) { colocarLista(); pintar(); }
   }
   // Un solo listener por sesión: se retira el anterior para no acumular cierres al reentrar.
   if (cerrarCampana) document.removeEventListener("click", cerrarCampana);
-  cerrarCampana = (e) => { if (!el.contains(e.target)) ocultar(); };
+  // No cerrar si el clic fue en la campana o en la lista (la lista vive en <body>, fuera de el).
+  cerrarCampana = (e) => { if (!el.contains(e.target) && !lista.contains(e.target)) ocultar(); };
   document.addEventListener("click", cerrarCampana);
+  // Mantener la lista alineada al redimensionar la ventana.
+  const alRedimensionar = () => { if (!lista.hidden) colocarLista(); };
+  window.addEventListener("resize", alRedimensionar);
+
+  // Al entrar: pedir permiso de notificaciones (si aún no está decidido).
+  pedirPermiso();
+  document.addEventListener("click", pedirPermisoAlClic, true);
 
   reloj = setInterval(refrescar, 60000);
   refrescar();
@@ -249,6 +342,9 @@ function campana() {
     desmontar() {
       clearInterval(reloj);
       if (cerrarCampana) document.removeEventListener("click", cerrarCampana);
+      document.removeEventListener("click", pedirPermisoAlClic, true);
+      window.removeEventListener("resize", alRedimensionar);
+      lista.remove();
       cerrarCampana = null;
     },
   };

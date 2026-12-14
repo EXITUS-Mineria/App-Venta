@@ -269,8 +269,8 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .campana { position: relative; }
 .campana-cuenta { position: absolute; top: 1px; right: 0; background: var(--acento); color: #fff; border-radius: 9px; font-size: .78rem; padding: 0 5px;
   min-width: 18px; height: 18px; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; border: 2px solid var(--panel); }
-.campana-lista { position: absolute; right: 0; top: calc(100% + 8px); width: min(380px, 92vw); max-height: 70vh; overflow: auto;
-  background: var(--panel); color: var(--tinta); border: 1px solid var(--borde); border-radius: var(--r-2); box-shadow: var(--sombra-2); z-index: 50; padding: 4px; }
+.campana-lista { position: fixed; right: 8px; top: 64px; width: min(380px, 92vw); max-height: 70vh; overflow: auto;
+  background: var(--panel); color: var(--tinta); border: 1px solid var(--borde); border-radius: var(--r-2); box-shadow: var(--sombra-2); z-index: 300; padding: 4px; }
 .campana-enc { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--linea-2); }
 .campana-enc a { color: var(--info); font-size: .89rem; cursor: pointer; }
 .campana-item { padding: 9px 12px; border-radius: var(--r); cursor: pointer; font-size: .93rem; }
@@ -278,6 +278,14 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
 .campana-item.nueva { box-shadow: inset 3px 0 0 var(--acento); background: var(--acento-suave); }
 .campana-item small { color: var(--tinta-3); }
 .campana-item div { color: var(--tinta-2); margin: 2px 0; }
+.campana-item.leida { opacity: .72; }
+.campana-acciones { display: flex; gap: 12px; align-items: center; }
+.campana-filtro { background: none; border: 0; padding: 0; color: var(--info); font-size: .89rem; cursor: pointer; }
+.campana-filtro:hover { text-decoration: underline; }
+.campana-item .campana-item-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin: 0; color: var(--tinta); }
+.campana-item-cab b { flex: 1; }
+.campana-archivar { background: none; border: 0; padding: 0 3px; margin: -3px -3px 0 0; line-height: 1; color: var(--tinta-3); font-size: 1.15rem; cursor: pointer; border-radius: 4px; }
+.campana-archivar:hover { background: var(--panel-2); color: var(--tinta); }
 .campana-vacio { padding: 20px; text-align: center; color: var(--tinta-3); }
 
 /* Estatus del flujo (etiquetas) */
