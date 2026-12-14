@@ -1169,7 +1169,7 @@ test("Control documental: bandeja, detalle debajo de la venta con alertas y conf
     exp_pendientes: 0, exp_existen: 1, exp_no_existen: 1, pag_pendientes: 0, alertas: 1, limite: "2099-12-01", vendedor: "Sandibel"
   };
   const ctx = await ctxMontaje({
-    perfil: { rol: "control_doc" }, rpc: (fn, a) => {
+    perfil: { rol: "gerente_cd" }, rpc: (fn, a) => {
       llam.push([fn, a]);
       if (fn === "cd_bandeja") return [venta];
       if (fn === "cd_partidas_de") return [
@@ -1219,7 +1219,7 @@ test("Control documental: revisa la base antes de subirla (columnas obligatorias
 
 test("Control documental: la pestaña Subir bases muestra las cargas", async () => {
   const ctx = await ctxMontaje({
-    perfil: { rol: "control_doc" }, rpc: (fn) => (fn === "cd_bandeja" ? [] : fn === "bases_estado"
+    perfil: { rol: "gerente_cd" }, rpc: (fn) => (fn === "cd_bandeja" ? [] : fn === "bases_estado"
       ? [{ id: 1, cartera: "Grupal", archivo: "Base Grupal.csv", filas_esperadas: 10, filas_subidas: 10, disponibles: 9, estatus: "en_cola", creado: "2026-11-29T19:00:00Z" }] : null)
   });
   const c = cont();
@@ -1423,4 +1423,19 @@ test("Control documental: agrupa Grupal por grupo, separa claves y lee la base d
 test("Control documental: el estatus EN CONTROL DOCUMENTAL tiene pastilla propia", async () => {
   const ui = await import("../nucleo/ui.js");
   assert.match(ui.pastillaEstatus("EN CONTROL DOCUMENTAL").className, /control/);
+});
+
+test("Control documental: el analista sólo ve sus ventas asignadas (ni dashboard ni funnel ni otras pestañas)", async () => {
+  const ctx = await ctxMontaje({ perfil: { rol: "control_doc", user_id: "u-analista" }, rpc: (fn) => (fn === "cd_por_validar"
+    ? [{ id_propuesta: "VTA-0400", estatus: "EN CONTROL DOCUMENTAL", usuario: "Sandibel", partidas: 3, capital: 1000, cd_analista: "u-analista", analista: "Ana" }] : []) });
+  const c = cont();
+  await (await import("../modulos/control_doc/control_doc.js")).default.montar(c, ctx);
+  await esperar(10);
+  const tabs = [...c.querySelectorAll('[role="tab"]')].map((b) => b.textContent);
+  assert.deepEqual(tabs, ["Mis ventas por validar"]);
+  assert.ok(c.textContent.includes("VTA-0400"));
+  assert.ok(c.textContent.includes("Validar"));
+  const dash = (await import("../modulos/dashboard/dashboard.js")).default;
+  const fun = (await import("../modulos/funnel/funnel.js")).default;
+  assert.ok(!dash.roles.includes("control_doc") && !fun.roles.includes("control_doc"));
 });

@@ -47,7 +47,7 @@ export default {
   id: "dashboard",
   titulo: "Dashboard",
   icono: "📊",
-  roles: ["vendedor", "validador", "auxiliar", "control_doc", "gerente_cd", "admin", "gerente"],
+  roles: ["vendedor", "validador", "auxiliar", "gerente_cd", "admin", "gerente"],
 
   async montar(cont, ctx) {
     const { h, dinero, numero, toast, descargarCSV, cargarCSS } = ctx.ui;
