@@ -11,6 +11,7 @@
 import { llamar, bajar } from "../funnel/envio.js";
 import { leerTabla } from "../cargas/exclusiones.js";
 import { leerCSV } from "../venta/propuesta_final.js";
+import { porValidar, analistasPestana, baseExpedientes, esGerenteCD } from "./validacion.js";
 
 const ESTATUS = {
   por_revisar: ["Por revisar", "pend"], en_revision: ["En revisión", "proc"],
@@ -24,20 +25,25 @@ export default {
   id: "control_doc",
   titulo: "Control documental",
   icono: "📁",
-  roles: ["control_doc", "auxiliar"],
+  roles: ["control_doc", "gerente_cd", "auxiliar"],
 
   async montar(cont, ctx) {
     const { h } = ctx.ui;
     ctx.ui.cargarCSS(new URL("./control_doc.css", import.meta.url).href);
-    const puede = ctx.esAdmin || ctx.perfil.rol === "control_doc";
-    let pestana = "bandeja";
+    const puede = ctx.esAdmin || ["control_doc", "gerente_cd"].includes(ctx.perfil.rol);
+    let pestana = "validar";
     const tabs = h("div", { class: "segmentado pestanas", role: "tablist" });
     const cuerpo = h("div");
     // el Gerente de venta no sube bases
-    const pestanas = [["bandeja", "Ventas por revisar"], ...(ctx.perfil.rol === "gerente" ? [] : [["bases", "Subir bases"]]), ["control", "Mi control"]];
+    // Validación previa a la aprobación (gerente de Control documental reparte a sus analistas)
+    const pestanas = [["validar", esGerenteCD(ctx) ? "Por validar" : "Mis ventas por validar"],
+      ...(esGerenteCD(ctx) ? [["analistas", "Analistas"]] : []), ["expedientes", "Base de expedientes"],
+      ["bandeja", "Ventas por revisar"], ...(ctx.perfil.rol === "gerente" ? [] : [["bases", "Subir bases"]]), ["control", "Mi control"]];
     const pintarTabs = () => tabs.replaceChildren(...pestanas
       .map(([k, t]) => h("button", { class: pestana === k ? "activo" : "", role: "tab", onclick: () => { pestana = k; pintarTabs(); mostrar(); } }, t)));
-    const mostrar = () => (pestana === "bandeja" ? bandeja(ctx, cuerpo, puede) : pestana === "bases" ? subirBases(ctx, cuerpo, puede) : miControl(ctx, cuerpo, puede));
+    const mostrar = () => (pestana === "validar" ? porValidar(ctx, cuerpo) : pestana === "analistas" ? analistasPestana(ctx, cuerpo)
+      : pestana === "expedientes" ? baseExpedientes(ctx, cuerpo)
+      : pestana === "bandeja" ? bandeja(ctx, cuerpo, puede) : pestana === "bases" ? subirBases(ctx, cuerpo, puede) : miControl(ctx, cuerpo, puede));
     cont.append(h("div", { class: "cd" }, tabs, cuerpo));
     pintarTabs();
     await mostrar();

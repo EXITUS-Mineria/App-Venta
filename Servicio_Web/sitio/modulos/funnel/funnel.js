@@ -79,7 +79,7 @@ export default {
   id: "funnel",
   titulo: "Funnel",
   icono: "📈",
-  roles: ["vendedor", "validador", "auxiliar", "control_doc", "admin"],
+  roles: ["vendedor", "validador", "auxiliar", "control_doc", "gerente_cd", "admin"],
 
   async montar(cont, ctx) {
     const { h, tabla, dinero, numero, toast, descargarCSV, cargarCSS, kpi } = ctx.ui;
@@ -302,7 +302,7 @@ export default {
           h("ul", { class: "fun-adj" }, ...adjuntos.map((a) => h("li", {}, h("a", { href: a.url, target: "_blank", rel: "noopener" }, a.nombre))))) : null,
         h("div", { class: "fun-pie" },
           editaTodo ? btnGuardar : h("span", { class: "nota" },
-            ctx.perfil.rol === "control_doc"
+            ["control_doc", "gerente_cd"].includes(ctx.perfil.rol)
               ? "Control documental: consulta de todo el funnel (permisos de edición por definir)."
               : `Sólo lectura: ${f.folio} es de ${f.vendedor || "otro vendedor"}. La editan su vendedor, el auxiliar de venta o un maestro.`))].filter(Boolean));
 

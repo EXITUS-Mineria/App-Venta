@@ -195,7 +195,7 @@ let cerrarCampana = null;
 let pararInactividad = null; // vigilancia de inactividad de la sesión vigente
 let motivoSalida = "";       // mensaje para la pantalla de login tras un cierre automático   // cierra la lista de avisos al dar clic fuera (se reemplaza en cada sesión)
 
-export const ROLES = { vendedor: "Vendedor", validador: "Validador (maestro)", auxiliar: "Auxiliar de venta", control_doc: "Control documental", admin: "Administrador", gerente: "Gerente de venta", comprador: "Comprador", broker: "Broker" };
+export const ROLES = { vendedor: "Vendedor", validador: "Validador (maestro)", auxiliar: "Auxiliar de venta", control_doc: "Analista de control documental", gerente_cd: "Gerente de control documental", admin: "Administrador", gerente: "Gerente de venta", comprador: "Comprador", broker: "Broker" };
 // Usuarios maestros: ven todos los módulos y pueden todo (incluye dar de alta usuarios).
 // El Gerente de venta ve todo menos subir bases (Cargas), Usuarios, Sub bases y Brokers.
 const MAESTROS = ["admin", "validador", "gerente"];

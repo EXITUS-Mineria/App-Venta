@@ -8,11 +8,11 @@ import { descargarLayout, descargarPropuestaCSV } from "./layout.js";
 import { botonPropuestaFinal } from "./propuesta_final.js";
 
 const ESTATUS = [
-  ["EN REVISIÓN", "🕒 En revisión"], ["APROBADA", "✅ Aprobadas"], ["EN VENTA", "💼 En venta"],
+  ["EN REVISIÓN", "🕒 En revisión"], ["EN CONTROL DOCUMENTAL", "📁 En control documental"], ["APROBADA", "✅ Aprobadas"], ["EN VENTA", "💼 En venta"],
   ["APARTADA", "📌 Apartadas (escritorio)"], ["EN CONFLICTO", "⚠ En conflicto"],
   ["RECHAZADA", "✖ Rechazadas"], ["LIBERADA", "↩ Liberadas"],
 ];
-const VIGENTES = ["EN REVISIÓN", "APROBADA", "EN VENTA", "APARTADA", "EN CONFLICTO"];
+const VIGENTES = ["EN REVISIÓN", "EN CONTROL DOCUMENTAL", "APROBADA", "EN VENTA", "APARTADA", "EN CONFLICTO"];
 /** Tiempo que le queda al apartado de una propuesta EN REVISIÓN (se libera solo al vencer). */
 export function venceEn(vence, ahora = Date.now()) {
   const ms = new Date(vence) - ahora;
@@ -48,8 +48,8 @@ export default {
 
     const esMia = (p) => p.user_id === ctx.perfil.user_id;
     const puedeLiberar = (p) => VIGENTES.includes(p.estatus) &&
-      (ctx.esAdmin || (esMia(p) && ["EN REVISIÓN", "APARTADA", "EN CONFLICTO"].includes(p.estatus)));
-    const puedeComplementar = (p) => ["EN REVISIÓN", "APROBADA", "EN VENTA", "APARTADA"].includes(p.estatus) && (ctx.esAdmin || esMia(p));
+      (ctx.esAdmin || (esMia(p) && ["EN REVISIÓN", "EN CONTROL DOCUMENTAL", "APARTADA", "EN CONFLICTO"].includes(p.estatus)));
+    const puedeComplementar = (p) => ["EN REVISIÓN", "EN CONTROL DOCUMENTAL", "APROBADA", "EN VENTA", "APARTADA"].includes(p.estatus) && (ctx.esAdmin || esMia(p));
     const puedeBaseFinal = (p) => (ctx.tieneRol("auxiliar", "validador") && !["LIBERADA", "RECHAZADA"].includes(p.estatus)) ||
       (esMia(p) && CON_BASE_FINAL.includes(p.estatus));
 
@@ -65,7 +65,7 @@ export default {
       { clave: "tipo_venta", titulo: "Tipo" },
       { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
       { clave: "valor_venta", titulo: "Venta", num: true, formato: (v) => dinero(v) },
-      { clave: "estatus", titulo: "Estatus", formato: (v, p) => (v === "EN REVISIÓN" && p.vence
+      { clave: "estatus", titulo: "Estatus", formato: (v, p) => (["EN REVISIÓN", "EN CONTROL DOCUMENTAL"].includes(v) && p.vence
         ? h("span", {}, pastillaEstatus(v), h("div", { class: `bit-vence ${new Date(p.vence) - Date.now() < 864e5 ? "pronto" : ""}`, title: `Vence ${fecha(p.vence)}` }, venceEn(p.vence)))
         : pastillaEstatus(v)) },
       { clave: "ultimo", titulo: "Último movimiento", formato: (_, p) => h("span", { class: "bit-col-extra" }, ultimoMovimiento(p)) },
@@ -136,7 +136,7 @@ export default {
       }, h("span", {}, texto), h("b", {}, numero(n)), cap !== undefined ? h("small", {}, dinero(cap)) : null);
       chips.replaceChildren(
         chip(null, "📂 Vigentes", vig.length, vig.reduce((s, p) => s + p.capital, 0)),
-        ...ESTATUS.filter(([e]) => cuenta.get(e) || ["EN REVISIÓN", "APROBADA", "EN VENTA"].includes(e)).map(([e, txt]) =>
+        ...ESTATUS.filter(([e]) => cuenta.get(e) || ["EN REVISIÓN", "EN CONTROL DOCUMENTAL", "APROBADA", "EN VENTA"].includes(e)).map(([e, txt]) =>
           chip(e, txt, cuenta.get(e) || 0, capital.get(e) || 0)),
         chip("TODAS", "🗂 Todas", b.length));
       t.setFilas(visibles());

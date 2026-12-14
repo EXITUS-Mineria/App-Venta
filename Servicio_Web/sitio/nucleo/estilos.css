@@ -285,6 +285,7 @@ table.tabla { border-collapse: separate; border-spacing: 0; width: 100%; font-si
   background: var(--neutro-suave); color: var(--tinta-2); }
 .estatus.revision { background: var(--aviso-suave); color: var(--aviso); }
 .estatus.aprobada { background: var(--info-suave); color: var(--info); }
+.estatus.control { background: #EEE8F8; color: #5B3FA0; }
 .estatus.venta { background: var(--ok-suave); color: var(--ok); }
 .estatus.rechazada, .estatus.conflicto { background: var(--error-suave); color: var(--error); }
 .estatus.liberada { color: var(--tinta-3); }
