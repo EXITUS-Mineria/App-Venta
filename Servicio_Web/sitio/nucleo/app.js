@@ -197,9 +197,9 @@ let motivoSalida = "";       // mensaje para la pantalla de login tras un cierre
 
 export const ROLES = { vendedor: "Vendedor", validador: "Validador (maestro)", auxiliar: "Auxiliar de venta", control_doc: "Analista de control documental", gerente_cd: "Gerente de control documental", admin: "Administrador", gerente: "Gerente de venta", comprador: "Comprador", broker: "Broker" };
 // Usuarios maestros: ven todos los módulos y pueden todo (incluye dar de alta usuarios).
-// El Gerente de venta ve todo menos subir bases (Cargas), Usuarios, Sub bases y Brokers.
+// El Gerente de venta ve todo menos subir bases (Cargas), Usuarios, Sub bases, Brokers, Revisión y Restaurar.
 const MAESTROS = ["admin", "validador", "gerente"];
-export const SIN_GERENTE = ["cargas", "usuarios", "subbases", "brokers"];
+export const SIN_GERENTE = ["cargas", "usuarios", "subbases", "brokers", "revision", "restaurar"];
 
 // ---------- Campana de notificaciones ----------
 function campana() {
