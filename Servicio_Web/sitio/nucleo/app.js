@@ -96,6 +96,62 @@ export function traducir(msg) {
 
 const rpc = (funcion, args = {}) => ui.rpcPaginado(sb, funcion, args, traducir);
 
+// ---------- Web Push (avisos con la pestaña cerrada) ----------
+// El Service Worker (/sw.js) muestra el aviso; el envío lo hace Supabase
+// (Edge Function "enviar-push" disparada por un Database Webhook). Aquí sólo
+// registramos el worker y guardamos/borramos la suscripción del navegador.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+// Suscribe este navegador al push (si hay permiso y clave pública configurada)
+// y guarda la suscripción a nombre del usuario con sesión.
+async function suscribirPush() {
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    if (!CONFIG.VAPID_PUBLIC_KEY || Notification.permission !== "granted") return;
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(CONFIG.VAPID_PUBLIC_KEY),
+      });
+    }
+    const j = sub.toJSON();
+    await rpc("guardar_push_suscripcion", {
+      p_endpoint: j.endpoint,
+      p_p256dh: j.keys.p256dh,
+      p_auth: j.keys.auth,
+      p_user_agent: navigator.userAgent,
+    });
+  } catch { /* navegador sin push, permiso denegado o sin clave: se ignora */ }
+}
+
+// Al salir borra la suscripción para que los avisos no lleguen a otro usuario
+// que use el mismo equipo.
+async function desuscribirPush() {
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    const endpoint = sub.endpoint;
+    await sub.unsubscribe();
+    await rpc("borrar_push_suscripcion", { p_endpoint: endpoint });
+  } catch { /* sin suscripción o sin sesión: se ignora */ }
+}
+
 // ---------- Login ----------
 function pantallaLogin(mensaje = "") {
   const correo = h("input", { class: "campo", id: "login-correo", type: "email", autocomplete: "username", required: true });
@@ -249,8 +305,13 @@ function campana() {
   // Pide permiso de notificaciones si todavía no se ha decidido.
   function pedirPermiso() {
     if (!("Notification" in window)) return;
+    if (Notification.permission === "granted") { suscribirPush(); return; }
     if (Notification.permission !== "default") return;
-    try { Notification.requestPermission().catch(() => {}); } catch { /* ignorar */ }
+    try {
+      Notification.requestPermission()
+        .then((r) => { if (r === "granted") suscribirPush(); })
+        .catch(() => {});
+    } catch { /* ignorar */ }
   }
   // Respaldo: algunos navegadores exigen un gesto del usuario para mostrar el permiso.
   function pedirPermisoAlClic() {
@@ -362,6 +423,7 @@ function cerrarSesion() {
 /** Sale del sistema registrando el motivo (botón Salir o inactividad). */
 async function salir(evento = "salida", mensaje = "") {
   cerrarSesion();
+  await desuscribirPush();
   await sesion.registrarAcceso(rpc, evento);
   motivoSalida = mensaje;
   await sb.auth.signOut();

@@ -61,8 +61,9 @@ Servicio_Web/
 │       ├── 53_propuestas_por_credito.sql ← historial de propuestas por crédito/grupo
 │       ├── 54_grupos_liquidados_gerente.sql ← grupos completos, integrantes no vendibles y perfil Gerente
 │       ├── 55_base_comprador_saldos_actuales.sql ← layout final con saldos actuales de la base vigente
-│       └── 56_retiro_revision.sql ← retiro permanente en Revisión con restitución automática o manual
-│   └── functions/enviar-propuesta/ ← Edge Function: aviso por correo (Microsoft 365) y Excel interno
+│       ├── 56_retiro_revision.sql ← retiro permanente en Revisión con restitución automática o manual
+│       └── 70_web_push.sql ← suscripciones push por usuario (avisos con la pestaña cerrada)
+│   └── functions/ ← Edge Functions: enviar-propuesta (correo) y enviar-push (Web Push)
 ├── cargar_supabase.py         ← aplica SQL, sube bases, migra apartados, da admin
 ├── CARGAR_SUPABASE.bat
 ├── inicio.js / server.js / sync_pagos.js / package.json ← Railway: sitio estático + sincronización de pagos MotherDuck (dependencia: pg)
@@ -146,6 +147,23 @@ fecha compromiso y si va retrasada. Los plazos se cambian en 🏢 Compradores �
 2. *Certificates & secrets* › nuevo *client secret*.
 3. Supabase › Edge Functions › **Secrets**: `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`,
    `MS_REMITENTE` (buzón que envía, p. ej. ventas de cartera). No se guardan en el código ni en GitHub.
+
+**Avisos con la pestaña cerrada (Web Push, opcional):**
+La campana ya funciona con la pestaña abierta (sondeo cada 60 s). Para que el aviso llegue también con
+la pestaña cerrada se usa Web Push; el envío corre en **Supabase**, no en Railway (Railway sólo sirve
+`sitio/sw.js`, un archivo estático).
+1. Genera las claves VAPID una sola vez: `npx web-push generate-vapid-keys`.
+2. Pega la **Public Key** en `sitio/config.js` → `VAPID_PUBLIC_KEY` (si queda vacía, el push se omite y la campana sigue igual).
+3. Supabase › Edge Functions › **Secrets**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+   (`mailto:ti@dominio.com`) y `PUSH_WEBHOOK_SECRET` (cadena larga aleatoria).
+4. Despliega la función: `supabase functions deploy enviar-push --no-verify-jwt` (la protege el secreto de cabecera).
+5. Supabase › **Database › Webhooks** → nueva: tabla `notificaciones`, evento **Insert**, HTTP `POST` a
+   `https://<PROJECT_REF>.supabase.co/functions/v1/enviar-push`, con cabecera `x-webhook-secret: <PUSH_WEBHOOK_SECRET>`.
+6. Aplica `supabase/modulos/70_web_push.sql` (lo hace `CARGAR_SUPABASE.bat`).
+
+Límites: en escritorio llega con el **navegador abierto** (aunque la pestaña esté cerrada); en Android
+aunque el navegador esté cerrado; en **iOS** sólo con iOS 16.4+ y el sitio **instalado** como app
+(Compartir › Agregar a pantalla de inicio). Requiere HTTPS.
 
 **Documentos** (en el detalle de cada venta):
 - *Importes y estatus › 🧾 Comprobante de pago*: uno o varios (pagos parciales), PDF o foto.
