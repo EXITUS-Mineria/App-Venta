@@ -36,7 +36,9 @@ export default {
     const cuerpo = h("div");
     // el Gerente de venta no sube bases
     // Validación previa a la aprobación (gerente de Control documental reparte a sus analistas)
-    const pestanas = [["validar", esGerenteCD(ctx) ? "Por validar" : "Mis ventas por validar"],
+    // El analista (control_doc) sólo ve las ventas que le asignan; nada más del sistema.
+    const soloAsignadas = ctx.perfil.rol === "control_doc";
+    const pestanas = soloAsignadas ? [["validar", "Mis ventas por validar"]] : [["validar", esGerenteCD(ctx) ? "Por validar" : "Ventas en validación"],
       ...(esGerenteCD(ctx) ? [["analistas", "Analistas"]] : []), ["expedientes", "Base de expedientes"],
       ["bandeja", "Ventas por revisar"], ...(ctx.perfil.rol === "gerente" ? [] : [["bases", "Subir bases"]]), ["control", "Mi control"]];
     const pintarTabs = () => tabs.replaceChildren(...pestanas

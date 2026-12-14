@@ -79,7 +79,7 @@ export default {
   id: "funnel",
   titulo: "Funnel",
   icono: "📈",
-  roles: ["vendedor", "validador", "auxiliar", "control_doc", "gerente_cd", "admin"],
+  roles: ["vendedor", "validador", "auxiliar", "gerente_cd", "admin"],
 
   async montar(cont, ctx) {
     const { h, tabla, dinero, numero, toast, descargarCSV, cargarCSS, kpi } = ctx.ui;
