@@ -149,6 +149,22 @@ async function pantallaNuevaClave() {
   iniciar();
 }
 
+// ---------- Velocidad: precarga en segundo plano ----------
+// Cuando el navegador está libre, baja las librerías pesadas (Excel, ZIP) para que exportar, abrir
+// documentos o subir bases sea inmediato. Se hace una vez por sesión y no bloquea nada.
+const LIBRERIAS_LENTAS = [
+  "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm",
+  "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm",
+];
+let precalentado = false;
+function precalentar(perfil) {
+  if (precalentado || perfil.rol === "comprador" || perfil.rol === "broker") return;
+  if (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || "")) return;
+  precalentado = true;
+  const enReposo = window.requestIdleCallback || ((f) => setTimeout(f, 2500));
+  enReposo(() => LIBRERIAS_LENTAS.forEach((u) => import(u).catch(() => {})), { timeout: 8000 });
+}
+
 // ---------- Módulos ----------
 async function cargarModulos(perfil) {
   // Compradores: sólo su portal (Inicio, Solicitar nueva compra, Mis propuestas, Mis compras)
@@ -284,6 +300,7 @@ async function iniciar(evento = "apertura") {
 
   cerrarSesion();
   sesion.registrarAcceso(rpc, evento);
+  precalentar(perfil);
   pararInactividad = sesion.vigilarInactividad(() => salir("inactividad", MSG_INACTIVIDAD));
   const avisos = campana();
   avisosActual = avisos;
