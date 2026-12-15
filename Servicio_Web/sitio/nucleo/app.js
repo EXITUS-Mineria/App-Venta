@@ -142,8 +142,9 @@ async function suscribirPush() {
   } catch { /* navegador sin push, permiso denegado o sin clave: se ignora */ }
 }
 
-// Al salir borra la suscripción para que los avisos no lleguen a otro usuario
-// que use el mismo equipo.
+// Al salir explícitamente (botón Salir) borra la suscripción para que los
+// avisos no lleguen a otro usuario que use el mismo equipo. El cierre por
+// inactividad NO llama a esto: la suscripción se conserva.
 async function desuscribirPush() {
   pushActivo = false;
   try {
@@ -438,8 +439,11 @@ function campana() {
   const alRedimensionar = () => { if (!lista.hidden) colocarLista(); };
   window.addEventListener("resize", alRedimensionar);
 
-  // Al entrar: pedir permiso de notificaciones (si aún no está decidido).
+  // Al entrar: pedir permiso de notificaciones (si aún no está decidido) y
+  // re-suscribir el push (por si una sesión anterior lo desuscribió; si ya
+  // existe la suscripción, sólo se guarda otra vez en la tabla).
   pedirPermiso();
+  suscribirPush();
   document.addEventListener("click", pedirPermisoAlClic, true);
 
   reloj = setInterval(refrescar, 60000);
@@ -466,10 +470,14 @@ function cerrarSesion() {
   window.onhashchange = null;
 }
 
-/** Sale del sistema registrando el motivo (botón Salir o inactividad). */
+/** Sale del sistema registrando el motivo (botón Salir o inactividad).
+ *  Sólo el Salir explícito desuscribe el push: el cierre por inactividad deja
+ *  la suscripción en el navegador, así los avisos siguen llegando aunque la
+ *  pestaña quede abierta sin actividad (la Edge Function no depende de la
+ *  sesión: usa service role). */
 async function salir(evento = "salida", mensaje = "") {
   cerrarSesion();
-  await desuscribirPush();
+  if (evento === "salida") await desuscribirPush();
   await sesion.registrarAcceso(rpc, evento);
   motivoSalida = mensaje;
   await sb.auth.signOut();
