@@ -4,6 +4,8 @@
 //    👤 del COMPRADOR (una sola vez; aplican a todas sus ventas): INE · Constancia de situación fiscal ·
 //       Comprobante de domicilio · Formato de alta del comprador · NDA · otros
 //    🧾 de la VENTA: Comprobante de pago
+//    🔁 RESTITUCIÓN (si la venta tuvo): base final corregida (sólo créditos con expediente + reemplazos)
+//       y montos: capital original restituido vs capital de los créditos de restitución
 //  Documentos que se GENERAN al descargar (no se guardan):
 //    Layout para solicitud de expedientes (Excel) · Base final (CSV Latin-1)
 //  «⬇ Descargar carpeta (ZIP)» arma todo en el navegador: <folio>_<comprador>/01_INE/…
@@ -119,6 +121,37 @@ export async function descargarCarpeta(ctx, f, alAvance = () => {}) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
   return { archivos: Object.keys(zip.files).filter((n) => !zip.files[n].dir).length, faltan };
+}
+
+/** Bloque «🔁 Restitución»: montos (funnel_restitucion) + archivo de la base con restitución. */
+export function bloqueRestitucion(ctx, f, { editable }) {
+  const { h, dinero } = ctx.ui;
+  const fmt = (v) => (v == null ? "—" : dinero(Number(v)));
+  const montos = h("div", { class: "fun-grid rest-montos" }, h("span", { class: "nota" }, "Cargando…"));
+  const sec = h("section", { class: "fun-sec rest", hidden: true },
+    h("h4", {}, "🔁 Restitución"),
+    h("div", { class: "nota" }, "Créditos de la venta sin expediente que se sustituyeron por créditos con expediente (cuadre ±$3,000 por crédito)."),
+    montos,
+    bloqueDocumentos(ctx, { folio: f.folio, tipo: "restitucion", editable, titulo: "📊 Base final con restitución",
+      ayuda: "Sólo créditos con expediente: los de la venta original que sí lo tienen y los créditos de restitución.",
+      alConteo: (n) => { if (n) sec.hidden = false; } }));
+  (async () => {
+    let r;
+    try { r = await ctx.rpc("funnel_restitucion", { p_folio: f.folio }); } catch { r = null; }
+    if (!r || !r.creditos) { montos.replaceChildren(h("span", { class: "nota" }, "Sin restituciones registradas.")); return; }
+    sec.hidden = false;
+    const dif = Number(r.diferencia || 0);
+    const campo = (etq, val, cls = "") => h("label", {}, h("span", { class: "etiqueta" }, etq), h("b", { class: cls }, val));
+    montos.replaceChildren(
+      campo("Créditos restituidos", String(r.creditos)),
+      campo("Monto original restituido", fmt(r.monto_original)),
+      campo("Monto restituido (reemplazos)", fmt(r.monto_restituido)),
+      campo("Diferencia", fmt(dif), dif < -3000 ? "rest-mal" : "rest-ok"),
+      campo("Folios de restitución", (r.folios || []).join(", ") || "—"),
+      r.fuera_tolerancia ? campo("Fuera de ±$3,000", `${r.fuera_tolerancia} crédito${r.fuera_tolerancia === 1 ? "" : "s"}`, "rest-mal") : null,
+      r.creditos_sin_reemplazo ? campo("Sin expediente sin reemplazo", `${r.creditos_sin_reemplazo} · ${fmt(r.sin_reemplazo)}`, "rest-mal") : null);
+  })();
+  return sec;
 }
 
 /** Sección «📁 Carpeta del cliente» del detalle de la venta. */

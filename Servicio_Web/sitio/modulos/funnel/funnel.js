@@ -8,7 +8,7 @@
 // ============================================================
 import { descargarLayout, descargarPropuestaCSV } from "../venta/layout.js";
 import { bloqueEnvio } from "./envio.js";
-import { bloqueCarpeta, avisarExpedientes } from "./carpeta.js";
+import { bloqueCarpeta, bloqueRestitucion, avisarExpedientes } from "./carpeta.js";
 
 const OPC = {
   tipo: ["J&P", "Grupal", "Dual"],
@@ -295,6 +295,7 @@ export default {
           h("div", { class: "fun-grid" }, ...lista.filter(([clave]) => !(clave === "comprobante_pago" && !f[clave])).map(([clave, etiqueta, tipo]) =>
             h("label", {}, h("span", { class: "etiqueta" }, etiqueta), control(clave, tipo, esVenta ? editaVenta : editaTodo)))),
           titulo === "🧾 Venta" && f.id_propuesta ? bloqueEnvio(ctx, f, { editable: editaTodo, alEnviar: () => cargar() }) : null)),
+        bloqueRestitucion(ctx, f, { editable: editaTodo }),
         bloqueCarpeta(ctx, f, { editable: editaTodo,
           alConteo: (cual, n) => { if (cual === "comprobantes") f.n_comprobantes = n; else f.n_documentos = n; t.redibujar(); } }),
         bloqueComentarios(f),

@@ -810,6 +810,36 @@ test("Carpeta del cliente: apartados por documento, avance y aviso a expedientes
   el.remove();
 });
 
+test("Funnel · Restitución: muestra montos original vs restituido y la base cargada", async () => {
+  const ctx = await ctxMontaje({
+    rpc: (fn) => (fn === "funnel_restitucion"
+      ? { creditos: 7, monto_original: 179856.06, monto_restituido: 158216.59, diferencia: -21639.47, folios: ["RST-0018"],
+          fuera_tolerancia: 5, creditos_sin_reemplazo: 11, sin_reemplazo: 98003.82 } : null),
+    filas: (t) => (t === "funnel_documentos" ? [{ id: 9, folio: "VTA-0262", tipo: "restitucion", nombre: "VTA-0262_Base.xlsx",
+      ruta: "VTA-0262/restitucion/1_VTA-0262_Base.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }] : []),
+  });
+  const { bloqueRestitucion } = await import("../modulos/funnel/carpeta.js");
+  const el = bloqueRestitucion(ctx, { folio: "VTA-0262" }, { editable: false });
+  document.body.append(el);
+  await esperar(10);
+  assert.equal(el.hidden, false);
+  assert.ok(el.querySelector('.doc-bloque[data-tipo="restitucion"]'));
+  assert.ok(el.textContent.includes("VTA-0262_Base.xlsx"));
+  assert.ok(el.textContent.includes("RST-0018") && el.textContent.includes("Monto original restituido"));
+  assert.ok(el.textContent.includes("Fuera de ±$3,000") && el.textContent.includes("Sin expediente sin reemplazo"));
+  el.remove();
+});
+
+test("Funnel · Restitución: venta sin restituciones queda oculta", async () => {
+  const ctx = await ctxMontaje({ rpc: () => ({ creditos: null }) });
+  const { bloqueRestitucion } = await import("../modulos/funnel/carpeta.js");
+  const el = bloqueRestitucion(ctx, { folio: "VTA-0500" }, { editable: true });
+  document.body.append(el);
+  await esperar(10);
+  assert.equal(el.hidden, true);
+  el.remove();
+});
+
 test("Aviso a expedientes sin correo de Microsoft 365: ofrece mandarlo desde Outlook", async () => {
   const ctx = await ctxMontaje({ rpc: () => null });
   ctx.sb.functions.invoke = async () => ({ data: null, error: { message: "x", context: { json: async () => ({ error: "No configurado", sin_configurar: true }) } } });

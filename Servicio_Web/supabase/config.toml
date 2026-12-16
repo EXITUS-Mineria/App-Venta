@@ -25,3 +25,7 @@ verify_jwt = false
 # (sb.functions.invoke), así que sí debe exigir JWT.
 [functions.enviar-propuesta]
 verify_jwt = true
+
+# cargar-docs vacía la bandeja interna _docs_carga (la dispara pg_net desde SQL, sin JWT de usuario).
+[functions.cargar-docs]
+verify_jwt = false
