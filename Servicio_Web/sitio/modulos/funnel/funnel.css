@@ -114,3 +114,10 @@
 .fun-pend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; padding: 8px 10px; border-radius: var(--radio);
   background: #FFF6DD; color: #7A5A00; font-size: .85rem; }
 .car-sub { margin: 14px 0 2px; font-size: .96rem; font-weight: 600; }
+
+/* 🔁 Restitución de la venta */
+.rest-montos { margin: 6px 0 10px; }
+.rest-montos label { display: flex; flex-direction: column; gap: 2px; }
+.rest-montos b { font-size: .95rem; }
+.rest-montos .rest-ok { color: var(--bien); }
+.rest-montos .rest-mal { color: var(--rojo-oscuro, #B01217); }
