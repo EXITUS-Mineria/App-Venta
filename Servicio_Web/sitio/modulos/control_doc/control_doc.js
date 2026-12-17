@@ -11,6 +11,7 @@
 import { llamar, bajar } from "../funnel/envio.js";
 import { leerTabla } from "../cargas/exclusiones.js";
 import { leerCSV } from "../venta/propuesta_final.js";
+import { descargarLayoutDeFolio } from "../venta/layout.js";
 import { porValidar, analistasPestana, baseExpedientes, esGerenteCD } from "./validacion.js";
 
 const ESTATUS = {
@@ -193,7 +194,7 @@ async function bandeja(ctx, cuerpo, puede) {
         h("div", {}, h("h3", { style: { margin: 0 } }, `${f.folio} · ${f.comprador || ""}`),
           h("div", { class: "nota" }, `${f.tipo || ""} · ${f.estado || ""} · capital ${dinero(f.capital)} · vendida ${f.fecha_venta ? fecha(f.fecha_venta + "T12:00:00").split(",")[0] : "—"} · ${f.vendedor || ""}`)),
         h("span", { class: "fila", style: { gap: "6px", flex: "0 0 auto" } },
-          h("button", { class: "btn btn-secundario btn-chico", onclick: () => bajarBase(f, partidas) }, "Base final (CSV)"),
+          h("button", { class: "btn btn-secundario btn-chico", onclick: () => baseFinal(f, partidas) }, "Base final"),
           h("button", { class: "btn btn-secundario btn-chico", onclick: () => layout(f) }, "Layout solicitud de expedientes"))),
       h("div", { class: "cd-entrega" }, entregaTexto(h, numero, f, true)),
       alertas ? h("div", { class: "cd-aviso" }, `⚠ ${numero(alertas)} crédito(s) aparecen en otra venta, en otra propuesta o en tu control. Revísalos antes de pedir los expedientes.`) : null,
@@ -212,6 +213,14 @@ async function bandeja(ctx, cuerpo, puede) {
       f.confirmado_por ? h("div", { class: "nota" }, `Confirmó ${f.confirmado_por} · solicitados el ${(f.fecha_solicitud || "").split("-").reverse().join("/")}`) : null));
   }
 
+  // Mismo Excel que el resto del sitio; una venta histórica (sin propuesta) sólo tiene la lista de partidas en CSV.
+  async function baseFinal(f, partidas) {
+    try {
+      const n = await descargarLayoutDeFolio(ctx, f.folio, f.comprador);
+      if (n === null) return bajarBase(f, partidas);
+      toast(`Base final ${f.folio}: ${numero(n)} registros.`, "bien");
+    } catch (e) { toast(e.message, "mal"); }
+  }
   function bajarBase(f, partidas) {
     const cols = ["Folio", "Tipo", "vGroupId", "vReference", "Cliente", "Entrega", "Capital", "Expediente base", "Revision venta anterior", "Expediente", "Pagare", "Comentario"];
     ctx.ui.descargarCSV(`${f.folio}_base_final_control_documental.csv`, cols, partidas.map((p) => ({ Folio: f.folio, Tipo: p.tipo, vGroupId: p.vgroupid || "",

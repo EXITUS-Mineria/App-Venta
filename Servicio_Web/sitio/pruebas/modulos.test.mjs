@@ -1332,44 +1332,45 @@ test("Grupos: el desglose muestra activos con valor pagaré y los que no se vend
   await p;
 });
 
-test("Base final: el grupo va entero y los liquidados salen con Vender = NO", async () => {
+test("Base final Grupal: layout de venta, el grupo va entero y los liquidados salen con Vender = NO", async () => {
   const { armarLayout } = await import("../modulos/venta/layout.js");
   const ctx = {
     rpc: async () => [
-      { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-1", vEstatCred: "Activo", Estatus: "Disponible", Vender: "SÍ", MotivoNoVender: "" } },
-      { tipo_cartera: "Grupal", columnas: ["vGroupId", "vReference", "Estatus"], datos: { vGroupId: "G1", vReference: "1-2", vEstatCred: "Liquidado", Estatus: "Disponible", Vender: "NO", MotivoNoVender: "Liquidado — no se vende ni se cobra" } }]
+      { tipo_cartera: "Grupal", datos: { vGroupId: "G1", vReference: "1-1", vEstatCred: "Activo", vOpenned: "2025-10-16", vUltPago: "2026-01-31", nPendingK: 309.74015625, nTotBalance: 338.59, nTAmount: 7630.28, nPaid: 7174.54, Diasatraso_hoy: 299, Municipio: "TEXCOCO", Estado: "México", CP: "56343", Integrantes: 2, Vender: "SÍ", MotivoNoVender: "" } },
+      { tipo_cartera: "Grupal", datos: { vGroupId: "G1", vReference: "1-2", vEstatCred: "", nPendingK: 100, nTotBalance: 110, Vender: "NO", MotivoNoVender: "Liquidado — no se vende ni se cobra" } }]
   };
-  const r = await armarLayout(ctx, { id_propuesta: "VTA-0400", fecha: "2026-12-07T18:00:00Z", usuario: "x", comprador: "Y" });
-  assert.ok(r.columnas.includes("Vender") && r.columnas.includes("MotivoNoVender"));
-  assert.deepEqual(r.filas.map((f) => [f.vReference, f.Vender, f.vEstatCred]), [["1-1", "SÍ", "Activo"], ["1-2", "NO", "Liquidado"]]);
+  const r = await armarLayout(ctx, { id_propuesta: "VTA-0400", comprador: "Y" });
+  assert.equal(r.nombre, "VTA-0400_Y_BaseFinal.xlsx");
+  assert.deepEqual(r.hojas.map((h) => h.nombre), ["Grupal"]);
+  const [h] = r.hojas, col = (n, i = 0) => h.columnas.indexOf(n, i);
+  assert.equal(h.columnas[0], "Validacion"); assert.equal(h.columnas[1], "Venta"); assert.equal(h.columnas.length, 41);
+  assert.deepEqual(h.columnas.slice(-2), ["Vender", "MotivoNoVender"]);
+  const [a, b] = h.filas;
+  assert.equal(a[col("Venta")], "VTA-0400"); assert.equal(a[col("vOpenned")], "2025-10-16"); assert.equal(a[col("vUltPago")], "31/01/2026");
+  assert.equal(a[col("Capital Cliente")], 309.74); assert.equal(a[col("Cartera Cliente")], 338.59);
+  assert.equal(a[col("Capital Grupal")], 409.74); assert.equal(a[col("Total Grupal")], 448.59); // suma de los integrantes
+  assert.equal(a[col("Pagare")], 7630.28); assert.equal(a[col("nPaid2")], 7174.54); assert.equal(a[col("Dias Atraso")], 299);
+  assert.equal(a[col("Empresa Origen")], "GR"); assert.equal(a[col("vState_y")], "México"); assert.equal(a[col("Codigo Postal")], "56343");
+  assert.deepEqual([b[col("Vender")], b[col("vEstatCred")]], ["NO", "No activo"]);
 });
 
-test("Base final comprador: sólo las columnas acordadas, saldos redondeados y fechas dd/mm/aaaa", async () => {
-  const { armarLayout, COLUMNAS_COMPRADOR } = await import("../modulos/venta/layout.js");
-  const ctx = {
-    rpc: async () => [
-      {
-        tipo_cartera: "JyP", datos: {
-          vReference: "64-2", vOpenned: "42538", nPendingK_x: 1, nPendingK: 10541.67, nTotBalance: 28656.3099, nAmount: "11,000",
-          nTAmount: 29903.28, nPaid: 1246.97, nDescuento: 1245.97, iDays: 3777, vFrecuencia: "Mensual", vAfiliado: "JYP ESTATAL EXITUS",
-          Municipio: "La Paz", "C.P": 56430, Estado: "MÉXICO", vEstatCred: "Activo", Expediente: "Con Expediente", Gestor: "NO DEBE SALIR"
-        }
-      },
-      {
-        tipo_cartera: "Grupal", datos: {
-          vReference: "GE1", vOpenned: "2026-02-13", vUltPago: "06/04/2026", nPendingK: 6666.66015625,
-          nTotBalance: 7877.06982421875, iPayments: 6, Diasatraso_hoy: 215, CP: "56644", Colonia: "Centro", vEstatCred: "Activo", Vender: "SÍ"
-        }
-      }]
-  };
-  const r = await armarLayout(ctx, { id_propuesta: "VTA-0500", fecha: "2026-12-07T18:00:00Z", comprador: "Z" });
-  assert.deepEqual(r.columnas, [...COLUMNAS_COMPRADOR, "Vender", "MotivoNoVender"]);
-  assert.equal(r.columnas[0], "Venta");
-  const [j, g] = r.filas;
-  assert.equal(j.Venta, "VTA-0500"); assert.equal(j.vOpenned, "17/06/2016"); assert.equal(j.nPendingK, 10541.67);
-  assert.equal(j.nTotBalance, 28656.31); assert.equal(j.nAmount, 11000); assert.equal(j["C.P"], 56430); assert.ok(!("Gestor" in j));
-  assert.equal(g.nPendingK, 6666.66); assert.equal(g.nTotBalance, 7877.07); assert.equal(g.iDays, 215);
-  assert.equal(g["C.P"], "56644"); assert.equal(g.vOpenned, "13/02/2026"); assert.equal(g.vUltPago, "06/04/2026");
+test("Base final JyP: layout de venta con saldos redondeados y fechas dd/mm/aaaa; Dual = dos pestañas", async () => {
+  const { armarLayout } = await import("../modulos/venta/layout.js");
+  const jyp = { tipo_cartera: "JyP", datos: {
+    vReference: "64-2", vOpenned: "42538", iCredId: 1886113, idOrigen: 888591, nPendingK_x: 1, nPendingK: 10541.67, nTotBalance: 28656.3099,
+    nAmount: "11,000", nTAmount: 29903.28, nPaid: 1246.97, nDescuento: 1245.97, iDays: 3777, vFrecuencia: "Mensual", vAfiliado: "JYP ESTATAL EXITUS",
+    Municipio: "La Paz", "C.P": 56430, Estado: "MÉXICO", vEstatCred: "Activo", Expediente: "Con Expediente", Gestor: "NO DEBE SALIR" } };
+  const grupal = { tipo_cartera: "Grupal", datos: { vGroupId: "G9", vReference: "GE1", nPendingK: 6666.66015625, CP: "56644", Colonia: "Centro", vEstatCred: "Activo" } };
+  const solo = await armarLayout({ rpc: async () => [jyp] }, { id_propuesta: "VTA-0500", comprador: "Z" });
+  assert.deepEqual(solo.hojas.map((h) => h.nombre), ["JyP"]);
+  const [h] = solo.hojas, f = h.filas[0], col = (n) => h.columnas.indexOf(n);
+  assert.equal(h.columnas.length, 31); assert.equal(h.columnas[26], "EMPRESA CREDITO ORIGEN "); assert.ok(!h.columnas.includes("Gestor"));
+  assert.equal(f[col("Venta")], "VTA-0500"); assert.equal(f[col("vOpenned")], "17/06/2016"); assert.equal(f[col("id origen")], 888591);
+  assert.equal(f[col("nTotBalance")], 28656.31); assert.equal(f[col("nAmount")], 11000); assert.equal(f[col("NTAMOUNT")], 29903.28);
+  assert.equal(f[col("C.P")], 56430); assert.equal(f[col("Calle")], ""); assert.equal(f[col("Expediente")], "Con Expediente");
+  const dual = await armarLayout({ rpc: async () => [jyp, grupal] }, { id_propuesta: "VTA-0501" });
+  assert.deepEqual(dual.hojas.map((x) => x.nombre), ["Grupal", "JyP"]);
+  assert.equal(dual.hojas[0].filas[0][dual.hojas[0].columnas.indexOf("Capital Cliente")], 6666.66);
 });
 
 test("Excel de créditos vendidos: encabezados en español y montos numéricos", async () => {
@@ -1627,4 +1628,14 @@ test("CRM: propuesta sólo Grupal no consulta al CRM", async () => {
   const { llamadas, aprobar } = await montarRevisionCrm(null, [{ tipo: "Grupal", clave: "G-1", integrantes: 3, estados: "JALISCO", municipios: "ZAPOPAN", capital: 100000 }]);
   assert.ok(!llamadas.some(([fn]) => fn === "crm_estado"));
   assert.equal(aprobar.disabled, false);
+});
+
+test("Base final por folio: descarga el mismo Excel y devuelve null en ventas históricas", async () => {
+  const { descargarLayoutDeFolio } = await import("../modulos/venta/layout.js");
+  assert.equal(await descargarLayoutDeFolio({ rpc: async () => null }, "VTA-0001", "X"), null);
+  let escrito;
+  const XLSX = { utils: { book_new: () => ({ hojas: [] }), aoa_to_sheet: (a) => ({ a }), book_append_sheet: (l, ws, n) => l.hojas.push(n) }, writeFile: (l, nombre) => { escrito = [nombre, l.hojas]; } };
+  const rpc = async (fn) => (fn === "propuesta_de_folio" ? "VTA-0317" : [{ tipo_cartera: "JyP", datos: { vReference: "1-1" } }]);
+  assert.equal(await descargarLayoutDeFolio({ rpc }, "VTA-0317", "Telekol", async () => XLSX), 1);
+  assert.deepEqual(escrito, ["VTA-0317_Telekol_BaseFinal.xlsx", ["JyP"]]);
 });

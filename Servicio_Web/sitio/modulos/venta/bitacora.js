@@ -57,7 +57,7 @@ export default {
       { clave: "ver", titulo: "", formato: (_, p) => h("span", { class: "fila", style: { gap: "4px", flexWrap: "nowrap" } },
           h("button", { class: "btn btn-secundario btn-chico", onclick: () => abrir(p) }, "👁 Ver"),
           h("button", { class: "btn btn-secundario btn-chico", title: `${p.id_propuesta}_Propuesta.csv`, onclick: () => csvPropuesta(p) }, "⬇ CSV"),
-          puedeBaseFinal(p) ? h("button", { class: "btn btn-marca btn-chico", title: `${p.id_propuesta}_BaseFinal.csv`, onclick: () => baseFinal(p) }, "⬇ Base final") : null) },
+          puedeBaseFinal(p) ? h("button", { class: "btn btn-marca btn-chico", title: `${p.id_propuesta}_BaseFinal.xlsx`, onclick: () => baseFinal(p) }, "⬇ Base final") : null) },
       { clave: "id_propuesta", titulo: "Id" },
       { clave: "fecha", titulo: "Fecha", formato: (v) => fecha(v) },
       { clave: "usuario", titulo: "Vendedor" },
