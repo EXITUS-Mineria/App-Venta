@@ -188,10 +188,12 @@ aunque el navegador esté cerrado; en **iOS** sólo con iOS 16.4+ y el sitio **i
 
 ### CRM: consulta de cuentas JyP (módulo Revisión)
 
+Guía completa para el responsable del CRM (contrato, ejemplos y prompt para una IA): [`INTEGRACION_CRM.md`](INTEGRACION_CRM.md).
+
 Las cuentas **JyP** de cada propuesta nueva se preguntan al CRM; los grupos siguen el proceso manual. SQL: `supabase/modulos/71_crm_jyp.sql`.
 
 - **Encender:** `update config_app set valor = 'true' where clave = 'crm_jyp_activo';` (apagado por defecto). Plazo: `crm_jyp_dias_habiles` (3, lunes a viernes).
-- **Clave del CRM:** como administrador, `select admin_crm_nueva_clave('CRM interno');` devuelve la clave una sola vez (se guarda su hash). Revocar: `update crm_claves set activa = false where nombre = '...';`
+- **Clave del CRM:** desde el editor SQL de Supabase o como administrador de la web (un validador no puede), `select admin_crm_nueva_clave('CRM interno');` devuelve la clave una sola vez (se guarda su hash). Revocar: `update crm_claves set activa = false where nombre = '...';`
 - **El CRM llama** a Supabase REST con la anon key y su clave:
   - `POST /rest/v1/rpc/crm_pendientes` `{"p_clave": "..."}` devuelve `[{id, vreference, creada_en, vence_en}]` (sólo vReference, sin datos del cliente).
   - `POST /rest/v1/rpc/crm_responder` `{"p_clave": "...", "p_respuestas": [{"id": 12, "decision": "LIBERAR" | "NO_LIBERAR", "responsable": "...", "comentario": "..."}]}` devuelve `{aplicadas, ignoradas}`. Es idempotente: sólo cambia consultas pendientes o vencidas.
