@@ -286,7 +286,10 @@ create or replace function public.admin_crm_nueva_clave(p_nombre text) returns t
 language plpgsql volatile security definer set search_path = public as $$
 declare v_clave text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
 begin
-    if not public.es_admin() then raise exception 'Sin acceso' using errcode = '42501'; end if;
+    -- Editor SQL de Supabase (sin sesión) o un administrador de la web. Un validador NO: podría contestar sus propias consultas.
+    if auth.uid() is not null and not exists (select 1 from public.perfiles where user_id = auth.uid() and activo and rol = 'admin') then
+        raise exception 'Sin acceso' using errcode = '42501';
+    end if;
     if coalesce(trim(p_nombre), '') = '' then raise exception 'Escribe un nombre para la clave'; end if;
     insert into public.crm_claves (hash, nombre) values (encode(sha256(convert_to(v_clave, 'UTF8')), 'hex'), trim(p_nombre));
     return v_clave;
