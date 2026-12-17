@@ -186,6 +186,17 @@ aunque el navegador esté cerrado; en **iOS** sólo con iOS 16.4+ y el sitio **i
 - Lo único que ocupa Storage son los documentos que suben los usuarios (bucket privado `documentos-venta`);
   las fotos se reducen en el navegador (máx. 1800 px, JPEG) antes de subir.
 
+### CRM: consulta de cuentas JyP (módulo Revisión)
+
+Las cuentas **JyP** de cada propuesta nueva se preguntan al CRM; los grupos siguen el proceso manual. SQL: `supabase/modulos/71_crm_jyp.sql`.
+
+- **Encender:** `update config_app set valor = 'true' where clave = 'crm_jyp_activo';` (apagado por defecto). Plazo: `crm_jyp_dias_habiles` (3, lunes a viernes).
+- **Clave del CRM:** como administrador, `select admin_crm_nueva_clave('CRM interno');` devuelve la clave una sola vez (se guarda su hash). Revocar: `update crm_claves set activa = false where nombre = '...';`
+- **El CRM llama** a Supabase REST con la anon key y su clave:
+  - `POST /rest/v1/rpc/crm_pendientes` `{"p_clave": "..."}` devuelve `[{id, vreference, creada_en, vence_en}]` (sólo vReference, sin datos del cliente).
+  - `POST /rest/v1/rpc/crm_responder` `{"p_clave": "...", "p_respuestas": [{"id": 12, "decision": "LIBERAR" | "NO_LIBERAR", "responsable": "...", "comentario": "..."}]}` devuelve `{aplicadas, ignoradas}`. Es idempotente: sólo cambia consultas pendientes o vencidas.
+- **Reglas:** Aprobar queda bloqueado (trigger en `propuestas`) mientras haya consultas vigentes o cuentas no vendibles sin decidir. Al pasar el plazo sin respuesta (cron cada 15 min, `crm_vencer`) se avisa al validador y Aprobar se habilita. Con la respuesta, el validador **confirma** (se quitan las no vendibles) o elige **manual** (`crm_resolver`). Para que la propuesta no se libere antes de tiempo, su vigencia se extiende hasta un día después del plazo del CRM.
+
 ## Instalación (una vez)
 
 1. `sitio/config.js` ya tiene *Project URL* y *anon key* (Supabase › Project Settings › API).
