@@ -205,8 +205,10 @@ test("Revisión: retirar permite restitución manual y retirar sin sustitución"
   await esperar(5);
   [...document.querySelectorAll(".velo button")].find((b) => b.textContent.includes("Restitución manual")).click();
   await esperar(5);
-  const chks = [...document.querySelectorAll(".velo tbody input[type='checkbox']")];
-  chks.forEach((chk) => chk.click());
+  // la tabla selecciona al hacer clic en la fila (☐/☑), ya no hay <input type="checkbox">
+  const filasCand = [...document.querySelectorAll(".velo tbody tr[data-id]")];
+  assert.equal(filasCand.length, 2);
+  filasCand.forEach((tr) => tr.click());
   [...document.querySelectorAll(".velo button")].find((b) => b.textContent.includes("Retirar y sustituir")).click();
   await esperar(5);
 
