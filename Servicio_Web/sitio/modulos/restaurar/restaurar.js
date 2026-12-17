@@ -95,7 +95,80 @@ export default {
       },
     ], { idFila: (f) => f.id_restitucion, vacio: "Sin restituciones registradas." });
 
+    // ---- 0. Vigencia: prórrogas y propuestas vencidas ----
+    const fh = (v) => (v ? new Date(v).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "");
+    const tActivas = tabla([
+      { clave: "id_propuesta", titulo: "Propuesta" },
+      { clave: "estatus", titulo: "Estatus" },
+      { clave: "usuario", titulo: "Vendedor" },
+      { clave: "comprador", titulo: "Comprador" },
+      { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
+      { clave: "vence", titulo: "Vence", formato: (v) => fh(v) },
+      {
+        clave: "prorroga", titulo: "", formato: (_, f) =>
+          h("button", { class: "btn btn-marca btn-chico", onclick: () => prorrogar(f) }, "⏱ Prórroga"),
+      },
+    ], { idFila: (f) => f.id_propuesta, vacio: "No hay propuestas vigentes." });
+    const tVencidas = tabla([
+      { clave: "id_propuesta", titulo: "Propuesta" },
+      { clave: "usuario", titulo: "Vendedor" },
+      { clave: "comprador", titulo: "Comprador" },
+      { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
+      { clave: "creditos", titulo: "Créd.", num: true },
+      { clave: "liberada_en", titulo: "Venció", formato: (v) => fh(v) },
+      {
+        clave: "restaurar", titulo: "", formato: (_, f) =>
+          h("button", { class: "btn btn-primario btn-chico", onclick: () => restaurarVencida(f) }, "↻ Restaurar"),
+      },
+    ], { idFila: (f) => f.id_propuesta, vacio: "No hay propuestas liberadas por vencimiento." });
+
+    async function cargarVigencias() {
+      try {
+        const res = await ctx.rpc("admin_listar_vigencias");
+        tActivas.setFilas((res?.activas || []).map((f) => ({ ...f, capital: Number(f.capital || 0) })));
+        tVencidas.setFilas((res?.vencidas || []).map((f) => ({ ...f, capital: Number(f.capital || 0), creditos: Number(f.creditos || 0) })));
+      } catch (e) { toast(e.message, "mal", 7000); }
+    }
+
+    async function pedirDias(titulo, msg, def) {
+      const t = await pedirTexto(titulo, msg, def);
+      if (t === null) return null;
+      const d = parseInt(t, 10);
+      if (!Number.isFinite(d) || d < 1 || d > 60) { toast("Escribe un número de días entre 1 y 60.", "mal"); return null; }
+      return d;
+    }
+
+    async function prorrogar(f) {
+      const dias = await pedirDias("Prórroga de vigencia",
+        `${f.id_propuesta} vence el ${fh(f.vence)}. ¿Cuántos días naturales se suman?`, "3");
+      if (dias === null) return;
+      try {
+        const r = await ctx.rpc("admin_prorrogar_propuesta", { p_id: f.id_propuesta, p_dias: dias, p_motivo: null });
+        toast(`${f.id_propuesta} ahora vence el ${fh(r.vence)}.`, "bien");
+        await Promise.all([cargarVigencias(), cargarPropuestas()]);
+      } catch (e) { toast(e.message, "mal", 8000); }
+    }
+
+    async function restaurarVencida(f) {
+      const dias = await pedirDias("Restaurar propuesta vencida",
+        `${f.id_propuesta} (${f.creditos} créditos) volverá a apartarse si siguen disponibles. ¿Cuántos días de vigencia nueva?`, "3");
+      if (dias === null) return;
+      try {
+        const r = await ctx.rpc("admin_restaurar_vencida", { p_id: f.id_propuesta, p_dias: dias, p_motivo: null });
+        toast(`${r.id_propuesta} restaurada (${r.estatus}); vence el ${fh(r.vence)}.`, "bien");
+        await cargarTodo();
+      } catch (e) { toast(e.message, "mal", 10000); }
+    }
+
     cont.append(h("div", { class: "rst-adm" },
+      h("div", { class: "tarjeta" },
+        h("div", { class: "fila", style: { marginBottom: "8px" } },
+          h("h3", { style: { margin: 0 } }, "⏱ Vigencia: prórrogas y propuestas vencidas"),
+          h("span", { class: "nota" }, "Restaurar vuelve a apartar los créditos sólo si siguen disponibles")),
+        h("h4", { style: { margin: "6px 0" } }, "Vencidas por el sistema (restaurar)"),
+        tVencidas.el,
+        h("h4", { style: { margin: "12px 0 6px" } }, "Vigentes (dar prórroga)"),
+        tActivas.el),
       h("div", { class: "tarjeta" },
         h("div", { class: "fila", style: { marginBottom: "8px" } },
           h("h3", { style: { margin: 0 } }, "🛠 Disponibilidad y desbloqueo de cartera"),
@@ -221,7 +294,7 @@ export default {
     }
 
     async function cargarTodo() {
-      await Promise.all([cargarPropuestas(), cargarBloqueos()]);
+      await Promise.all([cargarPropuestas(), cargarBloqueos(), cargarVigencias()]);
       if (selProp.value) await cargarPartidasProp();
     }
 
