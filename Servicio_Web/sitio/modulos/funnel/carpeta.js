@@ -7,14 +7,14 @@
 //    🔁 RESTITUCIÓN (si la venta tuvo): base final corregida (sólo créditos con expediente + reemplazos)
 //       y montos: capital original restituido vs capital de los créditos de restitución
 //  Documentos que se GENERAN al descargar (no se guardan):
-//    Layout para solicitud de expedientes (Excel) · Base final (CSV Latin-1)
+//    Layout para solicitud de expedientes (Excel) · Base final (Excel con el layout de venta)
 //  «⬇ Descargar carpeta (ZIP)» arma todo en el navegador: <folio>_<comprador>/01_INE/…
 //  📧 Aviso a expedientes: al pasar a Vendida se manda solo (si Microsoft 365 y el correo están configurados);
 //     también se puede mandar o reenviar con el botón. Si el correo no está configurado se ofrece Outlook.
 // ============================================================
 import { bloqueDocumentos, BUCKET } from "./documentos.js";
 import { llamar, bajar } from "./envio.js";
-import { armarLayout } from "../venta/layout.js";
+import { armarLibro } from "../venta/layout.js";
 
 export const JSZIP_CDN = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
 export const DOCS_CARPETA = [
@@ -97,8 +97,8 @@ export async function descargarCarpeta(ctx, f, alAvance = () => {}) {
     if (f.id_propuesta) {
       const { data: p, error: ep } = await ctx.sb.from("propuestas").select("*").eq("id_propuesta", f.id_propuesta).single();
       if (ep) throw new Error(ep.message);
-      const b = await armarLayout(ctx, p);
-      zip.file(`${raiz}/08_Base_final/${b.nombre}`, textoALatin1(construirCSV(b.columnas, b.filas)));
+      const b = await armarLibro(ctx, p);
+      zip.file(`${raiz}/08_Base_final/${b.nombre}`, b.XLSX.write(b.libro, { type: "array", bookType: "xlsx" }));
     } else {
       const filas = (await ctx.rpc("expedientes_layout", { p_folio: f.folio })) || [];
       if (!filas.length) throw new Error("la venta no tiene créditos cargados en el histórico");
@@ -217,7 +217,7 @@ export function bloqueCarpeta(ctx, f, { editable, alConteo }) {
     h("h5", { class: "car-sub" }, "🧾 De esta venta"),
     h("div", { class: "car-lista" }, ...docsVenta,
       h("div", { class: "car-item car-gen" }, h("span", { class: "car-marca" }, "⚙️"), h("div", {}, h("b", {}, "Layout para solicitud de expedientes"), h("div", { class: "nota" }, "Excel con los créditos de la venta (se genera)"))),
-      h("div", { class: "car-item car-gen" }, h("span", { class: "car-marca" }, "⚙️"), h("div", {}, h("b", {}, "Base final"), h("div", { class: "nota" }, f.id_propuesta ? "CSV layout Funnel (se genera)" : "CSV del archivo de la venta (histórico) + liga de SharePoint")))),
+      h("div", { class: "car-item car-gen" }, h("span", { class: "car-marca" }, "⚙️"), h("div", {}, h("b", {}, "Base final"), h("div", { class: "nota" }, f.id_propuesta ? "Excel con el layout de venta (se genera)" : "CSV del archivo de la venta (histórico) + liga de SharePoint")))),
     estadoAviso,
     h("div", { class: "fila car-acc" }, btnZip, btnLayout, btnAviso, avance));
 }

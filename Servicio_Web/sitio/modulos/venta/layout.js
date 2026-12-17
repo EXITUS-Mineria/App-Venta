@@ -1,25 +1,19 @@
-// Base final para el comprador: sólo las columnas acordadas, con saldos de la base vigente.
-// (layout_propuesta ya mezcla la foto guardada al proponer con la base actual BASE_JYP / BASE_GRUPAL).
-export const COLUMNAS_COMPRADOR = [
-  "Venta", "vOpenned", "vReference", "nPendingK", "nTotBalance", "iPayments", "nPaid", "nAmount", "nTAmount",
-  "nDescuento", "vUltPago", "iDays", "vFrecuencia", "vAfiliado", "Colonia", "Municipio", "C.P", "Estado",
-  "vEstatCred", "Expediente",
-];
-const MONTOS = new Set(["nPendingK", "nTotBalance", "nPaid", "nAmount", "nTAmount", "nDescuento"]);
-const ENTEROS = new Set(["iPayments", "iDays"]);
-// nombres alternos de cada columna según la base (JyP trae sufijos _x/_y; Grupal usa CP y Diasatraso_hoy)
-const ALTERNOS = {
-  nPendingK: ["nPendingK", "nPendingK_y", "nPendingK_x"],
-  nTotBalance: ["nTotBalance", "nDueBalance_y", "nDueBalance_x", "nDueBalance"],
-  iDays: ["iDays", "Diasatraso_hoy", "dias hoy", "iDays_y", "iDays_x"],
-  vEstatCred: ["vEstatCred", "vEstatCred_y", "vEstatCred_x"],
-  "C.P": ["C.P", "CP", "C.P."],
-  Colonia: ["Colonia", "COLONIA", "vColonia", "Colonia_cliente"],
-};
+// Base final de la venta en Excel, con el layout de venta de cada cartera (ver LAYOUT_JYP / LAYOUT_GRUPAL).
+// Los datos salen de layout_propuesta (BASE_JYP / BASE_GRUPAL de Supabase; si el crédito ya no viene, la foto guardada al proponer).
+// Venta Grupal = una pestaña «Grupal»; JyP = una pestaña «JyP»; Dual = un libro con las dos.
+// Lo que la base no trae (calle, teléfono, puntos de reunión…) sale vacío.
+const XLSX_CDN = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm";
+
+const NP = ["nPendingK", "nPendingK_y", "nPendingK_x"];
+const SALDO = ["nTotBalance", "nDueBalance_y", "nDueBalance_x", "nDueBalance"];
+const DIAS = ["iDays", "Diasatraso_hoy", "dias hoy", "iDays_y", "iDays_x"];
+const ESTATUS = ["vEstatCred", "vEstatCred_y", "vEstatCred_x"];
+const CP = ["C.P", "CP", "C.P."];
+const COLONIA = ["Colonia", "COLONIA", "vColonia", "Colonia_cliente"];
 
 const vacio = (v) => v === null || v === undefined || String(v).trim() === "";
-function tomar(d, col) {
-  for (const k of ALTERNOS[col] || [col]) if (!vacio(d?.[k])) return d[k];
+function tomar(d, claves) {
+  for (const k of claves) if (!vacio(d?.[k])) return d[k];
   return "";
 }
 
@@ -47,46 +41,111 @@ export function fechaDMA(v) {
   return t;
 }
 
-/** Renglón de la base del comprador a partir de los datos del crédito. */
-export function filaComprador(d, venta) {
-  const fila = { Venta: venta };
-  for (const c of COLUMNAS_COMPRADOR.slice(1)) {
-    const v = tomar(d, c);
-    fila[c] = MONTOS.has(c) || ENTEROS.has(c) ? numeroLimpio(v, ENTEROS.has(c))
-      : c === "vOpenned" || c === "vUltPago" ? fechaDMA(v) : v;
-  }
-  return fila;
+/** Fecha a aaaa-mm-dd (así viene vOpenned en el layout Grupal). */
+export function fechaISO(v) {
+  const m = fechaDMA(v).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : fechaDMA(v);
 }
 
-/** Arma la base final para el comprador sin descargarla: { nombre, columnas, filas }. */
+// Cada columna: [encabezado exacto del layout, claves de la base | función(d, ctx) | null = vacía, tipo]
+// tipo: m = monto (2 decimales), e = entero, f = dd/mm/aaaa, i = aaaa-mm-dd
+const LAYOUT_JYP = [
+  ["Venta", (d, c) => c.venta], ["vOpenned", ["vOpenned"], "f"], ["IdSol", ["IdSol"]], ["id origen", ["idOrigen"]],
+  ["iCredId", ["iCredId"]], ["vReference", ["vReference"]], ["vName", ["vName"]], ["nPendingK", NP, "m"],
+  ["nTotBalance", SALDO, "m"], ["iPayments", ["iPayments"], "e"], ["nPaid", ["nPaid"], "m"], ["nAmount", ["nAmount"], "m"],
+  ["NTAMOUNT", ["nTAmount"], "m"], ["nDescuento", ["nDescuento"], "m"], ["vUltPago", ["vUltPago"], "f"], ["iDays", DIAS, "e"],
+  ["vFrecuencia", ["vFrecuencia"]], ["vAfiliado", ["vAfiliado"]], ["Calle", ["Calle", "Direccion"]], ["Colonia", COLONIA],
+  ["Municipio", ["Municipio"]], ["C.P", CP], ["Estado", ["Estado"]], ["Telefono", ["Telefono", "Celular", "TelefonoCasa"]],
+  ["vSuc", ["vSuc"]], ["vEstatCred", ESTATUS], ["EMPRESA CREDITO ORIGEN ", ["Empresa Origen"]], ["endoso", ["endoso"]],
+  ["Expediente", ["Expediente"]], ["Pagos", null], ["Asignacion", null],
+];
+
+const LAYOUT_GRUPAL = [
+  ["Validacion", null], ["Venta", (d, c) => c.venta], ["iCredId", ["iCredId"]], ["vReference", ["vReference"]],
+  ["vOpenned", ["vOpenned"], "i"], ["nAmount", ["nAmount"], "m"], ["nTAmount", ["nTAmount"], "m"], ["vSuc", ["vSuc"]],
+  // integrante liquidado / cerrado que va con el grupo pero no se vende: sin estatus sale «No activo»
+  ["vEstatCred", (d) => tomar(d, ESTATUS) || (d.Vender === "NO" ? "No activo" : "")],
+  ["# Integrantes", ["Integrantes"], "e"], ["vGroupId", ["vGroupId"]], ["vGroup", ["vGroup"]], ["vName", ["vName"]],
+  ["Capital Cliente", NP, "m"], ["Cartera Cliente", SALDO, "m"],
+  ["Capital Grupal", (d, c) => c.grupos.get(d.vGroupId)?.capital, "m"], ["Total Grupal", (d, c) => c.grupos.get(d.vGroupId)?.total, "m"],
+  ["Direccion", ["Direccion", "Calle"]], ["DelegacionMunicipio", ["Municipio"]], ["vCity", ["Municipio"]], ["vState_y", ["Estado"]],
+  ["Codigo Postal", CP], ["TelefonoCasa", ["TelefonoCasa", "Telefono"]], ["Celular", ["Celular"]], ["Tipo cartera", null],
+  ["Empresa Origen", () => "GR"], ["Comprador", null], ["vUltPago", ["vUltPago"], "f"], ["nPaid2", ["nPaid2", "nPaid"], "m"],
+  ["Dias Atraso", DIAS, "e"], ["Colonia", COLONIA], ["Puntos reunion", ["Puntos reunion"]], ["op relation", ["vOpRelation"]],
+  ["Validacion", null], ["Pagare", ["nTAmount"], "m"], ["iPayments", ["iPayments"], "e"], ["vFrecuencia", ["vFrecuencia"]],
+  ["nDescuento", ["nDescuento"], "m"], ["Fichas pagadas", ["nPaymentsPaid"]],
+  ["Vender", (d) => d.Vender ?? "SÍ"], ["MotivoNoVender", (d) => d.MotivoNoVender ?? ""],
+];
+
+function valor([, fuente, tipo], d, ctx) {
+  const v = typeof fuente === "function" ? fuente(d, ctx) : fuente ? tomar(d, fuente) : "";
+  if (tipo === "m") return numeroLimpio(v);
+  if (tipo === "e") return numeroLimpio(v, true);
+  if (tipo === "f") return fechaDMA(v);
+  if (tipo === "i") return fechaISO(v);
+  return v ?? "";
+}
+
+function hoja(nombre, layout, datos, ctx) {
+  return { nombre, columnas: layout.map((c) => c[0]), filas: datos.map((d) => layout.map((c) => valor(c, d, ctx))) };
+}
+
+/** Capital y saldo total de cada grupo (suma de sus integrantes en la base final). */
+function totalesPorGrupo(datos) {
+  const m = new Map();
+  for (const d of datos) {
+    const g = m.get(d.vGroupId) || { capital: 0, total: 0 };
+    g.capital += Number(numeroLimpio(tomar(d, NP))) || 0;
+    g.total += Number(numeroLimpio(tomar(d, SALDO))) || 0;
+    m.set(d.vGroupId, g);
+  }
+  return m;
+}
+
+/** Arma la base final sin descargarla: { nombre, hojas: [{ nombre, columnas, filas (arreglos) }] }. Grupal primero, luego JyP. */
 export async function armarLayout(ctx, propuesta) {
   const filas = await ctx.rpc("layout_propuesta", { p_id: propuesta.id_propuesta });
   if (!filas?.length) throw new Error("La propuesta no tiene detalle.");
-  // Grupal: el grupo va entero; los integrantes liquidados / cerrados salen con Vender = NO (no se les cobra)
-  const marcaGrupo = filas.some((f) => f.tipo_cartera === "Grupal");
-  const columnas = marcaGrupo ? [...COLUMNAS_COMPRADOR, "Vender", "MotivoNoVender"] : [...COLUMNAS_COMPRADOR];
-  const salida = filas.map((f) => {
-    const d = f.datos || {};
-    const fila = filaComprador(d, propuesta.id_propuesta);
-    if (d.Vender === "NO" && vacio(fila.vEstatCred)) fila.vEstatCred = "No activo";
-    if (marcaGrupo) { fila.Vender = d.Vender ?? (f.tipo_cartera === "Grupal" ? "SÍ" : ""); fila.MotivoNoVender = d.MotivoNoVender ?? ""; }
-    return fila;
-  });
-  // Nombre con la nomenclatura de la venta y el comprador: VTA-0300_Comprador_BaseFinal.csv
-  return { nombre: nombreArchivo(propuesta, "BaseFinal"), columnas, filas: salida };
+  const grupal = filas.filter((f) => f.tipo_cartera === "Grupal").map((f) => f.datos || {});
+  const jyp = filas.filter((f) => f.tipo_cartera !== "Grupal").map((f) => f.datos || {});
+  const c = { venta: propuesta.id_propuesta, grupos: totalesPorGrupo(grupal) };
+  const hojas = [];
+  if (grupal.length) hojas.push(hoja("Grupal", LAYOUT_GRUPAL, grupal, c));
+  if (jyp.length) hojas.push(hoja("JyP", LAYOUT_JYP, jyp, c));
+  // Nombre con la nomenclatura de la venta y el comprador: VTA-0300_Comprador_BaseFinal.xlsx
+  return { nombre: nombreArchivo(propuesta, "BaseFinal", "xlsx"), hojas };
 }
 
-export async function descargarLayout(ctx, propuesta) {
-  const { nombre, columnas, filas } = await armarLayout(ctx, propuesta);
-  ctx.ui.descargarCSV(nombre, columnas, filas, "latin1");
-  return filas.length;
+/** Libro de Excel de la base final: { nombre, XLSX, libro, registros }. */
+export async function armarLibro(ctx, propuesta, cargarXLSX = () => import(XLSX_CDN)) {
+  const { nombre, hojas } = await armarLayout(ctx, propuesta);
+  const XLSX = await cargarXLSX();
+  const libro = XLSX.utils.book_new();
+  for (const h of hojas) {
+    const ws = XLSX.utils.aoa_to_sheet([h.columnas, ...h.filas]);
+    ws["!cols"] = h.columnas.map((t) => ({ wch: Math.max(12, t.length + 2) }));
+    XLSX.utils.book_append_sheet(libro, ws, h.nombre);
+  }
+  return { nombre, XLSX, libro, registros: hojas.reduce((n, h) => n + h.filas.length, 0) };
+}
+
+export async function descargarLayout(ctx, propuesta, cargarXLSX) {
+  const { nombre, XLSX, libro, registros } = await armarLibro(ctx, propuesta, cargarXLSX);
+  XLSX.writeFile(libro, nombre);
+  return registros;
+}
+
+/** Base final de una venta del Funnel por su folio. Devuelve los registros, o null si es histórica (sin propuesta). */
+export async function descargarLayoutDeFolio(ctx, folio, comprador, cargarXLSX) {
+  const id = await ctx.rpc("propuesta_de_folio", { p_folio: folio });
+  return id ? descargarLayout(ctx, { id_propuesta: id, comprador }, cargarXLSX) : null;
 }
 
 /** Nombre de archivo con folio y comprador: VTA-0301_Jonathan_Caballero_Propuesta.csv */
-export function nombreArchivo(p, sufijo) {
-  const comp = (p.comprador || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+export function nombreArchivo(p, sufijo, ext = "csv") {
+  const comp = (p.comprador || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
     .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
-  return `${p.id_propuesta}${comp ? `_${comp}` : ""}_${sufijo}.csv`;
+  return `${p.id_propuesta}${comp ? `_${comp}` : ""}_${sufijo}.${ext}`;
 }
 
 /** CSV de la propuesta (un renglón por crédito), generado al momento, con nombre, saldos y fechas. */
