@@ -219,6 +219,8 @@ Las cuentas **JyP** de cada propuesta nueva se preguntan al CRM; los grupos sigu
    Variables (*Variables*): `MOTHERDUCK_TOKEN` y `SUPABASE_SERVICE_ROLE_KEY` (Supabase › Settings › API) activan la
    sincronización de pagos cada 30 min (cobranza_db.lpagos, «Ref Pag»). Opcionales: `MD_PAGOS_FECHA`, `MD_PAGOS_MONTO`,
    `MOTHERDUCK_PG_HOST`, `PAGOS_CADA_MIN`. Ver `sync_pagos.js`.
+   Con las mismas variables, `sync_contactos.js` trae dirección y teléfono de Grupal (cobranza_db.main.asig_grpl) a `contactos_cartera`
+   (SQL 72) cada 12 h para la base final; JyP viene de la API de cartera actual (`ORION_API_KEY`, opcional `ORION_URL`). Opcional: `CONTACTOS_CADA_MIN`.
 6. **Supabase › Authentication › URL Configuration**: pon la dirección de Railway en *Site URL*
    (para que funcione "¿Olvidaste tu contraseña?").
 

@@ -111,4 +111,4 @@ function iniciar() {
   setInterval(sincronizar, C.cadaMin * 60 * 1000);
 }
 
-module.exports = { iniciar, sincronizar, elegirColumnas };
+module.exports = { iniciar, sincronizar, elegirColumnas, C, rpc };
