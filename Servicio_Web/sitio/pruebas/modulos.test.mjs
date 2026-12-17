@@ -1639,3 +1639,42 @@ test("Base final por folio: descarga el mismo Excel y devuelve null en ventas hi
   assert.equal(await descargarLayoutDeFolio({ rpc }, "VTA-0317", "Telekol", async () => XLSX), 1);
   assert.deepEqual(escrito, ["VTA-0317_Telekol_BaseFinal.xlsx", ["JyP"]]);
 });
+
+test("Exportar: lista las ventas vendidas, bloquea las sin base y une columnas de Grupal y JyP", async () => {
+  const { planoCSV, descargarCombinado, descargarZip } = await import("../modulos/exportar/exportar.js");
+  const bases = [
+    { folio: "VTA-0001", cartera: "JyP", referencia: "R1", grupo: null, datos: { vReference: "R1", Calle: "X" } },
+    { folio: "VTA-0002", cartera: "Grupal", referencia: "R2", grupo: "G1", datos: { vReference: "R2", vGroupId: "G1" } },
+  ];
+  const p = planoCSV(bases);
+  assert.deepEqual(p.columnas, ["Venta", "Cartera", "vReference", "Calle", "vGroupId"]);
+  assert.equal(p.filas[1].Venta, "VTA-0002"); assert.equal(p.filas[1].Calle, undefined);
+
+  const lista = [
+    { folio: "VTA-0001", mes: "ENERO", comprador: "Comp A", vendedor: "Ana", cartera: "JyP", creditos: 1, capital: 10, monto_venta: 5, fuente: "Base histórica" },
+    { folio: "VTA-0003", mes: "ENERO", comprador: "Comp B", vendedor: "Beto", cartera: "JyP", creditos: 0, capital: 0, monto_venta: 0, fuente: "Sin base" },
+  ];
+  const ctx = await ctxMontaje({ rpc: (fn) => (fn === "exportar_ventas_vendidas_lista" ? lista : bases) });
+  const c = cont();
+  await (await import("../modulos/exportar/exportar.js")).default.montar(c, ctx);
+  await esperar(5);
+  assert.ok(fila(c, "VTA-0001") && fila(c, "VTA-0003"));
+  assert.ok(fila(c, "VTA-0003").classList.contains("bloq"), "sin base no se selecciona");
+  fila(c, "VTA-0001").click();
+  const [bCSV] = [...c.querySelectorAll("button")].filter((b) => b.textContent.includes("CSV combinado"));
+  assert.equal(bCSV.disabled, false);
+
+  const guardados = [];
+  const orig = ctx.ui.descargarCSV;
+  ctx.ui = { ...ctx.ui, descargarCSV: (...a) => guardados.push(a) };
+  assert.equal(await descargarCombinado(ctx, ["VTA-0001", "VTA-0002"]), 2);
+  assert.equal(guardados[0][3], "latin1"); assert.match(guardados[0][0], /^Bases_vendidas_\d{4}-\d{2}-\d{2}\.csv$/);
+  await assert.rejects(descargarCombinado({ ...ctx, rpc: async () => [] }, ["VTA-0003"]), /no tienen base/);
+
+  const archivos = {};
+  class ZipFalso { file(n, d) { archivos[n] = d; } async generateAsync() { return new Blob(["z"]); } }
+  URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
+  assert.equal(await descargarZip(ctx, ["VTA-0001", "VTA-0002"], async () => ({ default: ZipFalso })), 2);
+  assert.deepEqual(Object.keys(archivos), ["VTA-0001.csv", "VTA-0002.csv"]);
+  c.remove(); void orig;
+});

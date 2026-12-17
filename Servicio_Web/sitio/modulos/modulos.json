@@ -77,6 +77,11 @@
       "activo": true
     },
     {
+      "id": "exportar",
+      "archivo": "exportar/exportar.js",
+      "activo": true
+    },
+    {
       "id": "ejemplo",
       "archivo": "_plantilla/plantilla.js",
       "activo": false
