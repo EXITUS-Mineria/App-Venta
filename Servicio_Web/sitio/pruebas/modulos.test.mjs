@@ -1536,3 +1536,95 @@ test("Control documental: si no está en la base, el analista marca a mano cada 
   assert.ok(c.textContent.includes("✔ 2 partidas quedan"));
   assert.ok(!c.textContent.includes("se quitan sin expediente"));
 });
+
+// ---------- Revisión + CRM (sólo cuentas JyP) ----------
+const propCrm = (extra = {}) => ({ id_propuesta: "VTA-0400", fecha: "2026-01-01T10:00:00Z", usuario: "Ana", comprador: "Cia", tipo_venta: "JyP", capital: 100000, capital_objetivo: 100000, valor_venta: 26000, centavos: 0.26, dias_mora: 12, ...extra });
+const partidasCrm = [
+  { tipo: "JyP", clave: "V-OK", integrantes: 1, estados: "JALISCO", municipios: "ZAPOPAN", capital: 60000 },
+  { tipo: "JyP", clave: "V-NO", integrantes: 1, estados: "JALISCO", municipios: "ZAPOPAN", capital: 40000 },
+];
+const montarRevisionCrm = async (crmEstado, partidas = partidasCrm) => {
+  const llamadas = [];
+  const ctx = await ctxMontaje({
+    filas: () => [propCrm()],
+    rpc: (fn, args) => {
+      llamadas.push([fn, args]);
+      if (fn === "partidas_propuesta") return partidas;
+      if (fn === "crm_estado") return crmEstado;
+      if (fn === "crm_resolver") return { id_propuesta: "VTA-0400", modo: args.p_modo, quitadas: 1 };
+      return null;
+    },
+  });
+  const c = cont();
+  await (await import("../modulos/revision/revision.js")).default.montar(c, ctx);
+  await esperar(10);
+  const aprobar = [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Aprobar"));
+  return { c, llamadas, aprobar };
+};
+const dentro = (dias) => new Date(Date.now() + dias * 864e5).toISOString();
+
+test("CRM: resumenCrm separa pendientes vigentes, vencidas, liberables y no vendibles", async () => {
+  const { resumenCrm } = await import("../modulos/revision/revision.js");
+  const r = resumenCrm([
+    { estado: "PENDIENTE", vence_en: dentro(2) }, { estado: "PENDIENTE", vence_en: dentro(-1) },
+    { estado: "VENCIDA", vence_en: dentro(-2) }, { estado: "LIBERABLE" }, { estado: "NO_LIBERABLE", vreference: "X" },
+  ]);
+  assert.equal(r.pendientes, 1);
+  assert.equal(r.vencidas, 2);
+  assert.equal(r.liberables, 1);
+  assert.deepEqual(r.noLiberables.map((f) => f.vreference), ["X"]);
+});
+
+test("CRM: con consultas pendientes Aprobar queda bloqueado y se explica el plazo", async () => {
+  const { c, aprobar } = await montarRevisionCrm({
+    bloqueo: "Esperando respuesta del CRM",
+    filas: [{ vreference: "V-OK", estado: "PENDIENTE", vence_en: dentro(2) }, { vreference: "V-NO", estado: "PENDIENTE", vence_en: dentro(2) }],
+  });
+  assert.equal(aprobar.disabled, true);
+  assert.ok(c.textContent.includes("Esperando al CRM: 2 cuentas JyP"));
+  assert.ok(fila(c, "V-OK").textContent.includes("⏳ Esperando"));
+});
+
+test("CRM: plazo vencido sin respuesta habilita Aprobar (proceso manual)", async () => {
+  const { c, aprobar } = await montarRevisionCrm({
+    bloqueo: null, filas: [{ vreference: "V-OK", estado: "VENCIDA", vence_en: dentro(-1) }],
+  });
+  assert.equal(aprobar.disabled, false);
+  assert.ok(c.textContent.includes("no respondió 1 cuentas JyP"));
+});
+
+test("CRM: respuesta con no vendibles marca la fila, pregunta y confirma con crm_resolver", async () => {
+  const { c, llamadas, aprobar } = await montarRevisionCrm({
+    bloqueo: "El CRM marcó cuentas como no vendibles",
+    filas: [
+      { vreference: "V-OK", estado: "LIBERABLE", pendiente_nuevo: true },
+      { vreference: "V-NO", estado: "NO_LIBERABLE", responsable: "Luis", comentario: "Promesa de pago", pendiente_nuevo: true },
+    ],
+  });
+  assert.equal(aprobar.disabled, true);
+  assert.ok(fila(c, "V-NO").classList.contains("rev-fila-crm"), "la cuenta no vendible queda marcada");
+  assert.ok(c.textContent.includes("✖ No vendible"));
+  assert.ok(fila(c, "V-NO").firstChild.textContent === "☑", "queda preseleccionada para quitar");
+  const dlg = document.querySelector(".velo");
+  assert.ok(dlg.textContent.includes("Promesa de pago"), "el diálogo muestra el motivo del CRM");
+  [...dlg.querySelectorAll("button")].find((b) => b.textContent.includes("Confirmar y quitar")).click();
+  await esperar(10);
+  assert.deepEqual(llamadas.find(([fn]) => fn === "crm_resolver")[1], { p_id: "VTA-0400", p_modo: "CONFIRMAR" });
+});
+
+test("CRM: elegir manual llama crm_resolver MANUAL y deja marcadas las cuentas", async () => {
+  const { c, llamadas } = await montarRevisionCrm({
+    bloqueo: "El CRM marcó cuentas como no vendibles",
+    filas: [{ vreference: "V-NO", estado: "NO_LIBERABLE", pendiente_nuevo: true }],
+  });
+  [...document.querySelectorAll(".velo button")].find((b) => b.textContent.includes("Hacerlo manual")).click();
+  await esperar(10);
+  assert.deepEqual(llamadas.find(([fn]) => fn === "crm_resolver")[1], { p_id: "VTA-0400", p_modo: "MANUAL" });
+  assert.ok(fila(c, "V-NO").firstChild.textContent === "☑");
+});
+
+test("CRM: propuesta sólo Grupal no consulta al CRM", async () => {
+  const { llamadas, aprobar } = await montarRevisionCrm(null, [{ tipo: "Grupal", clave: "G-1", integrantes: 3, estados: "JALISCO", municipios: "ZAPOPAN", capital: 100000 }]);
+  assert.ok(!llamadas.some(([fn]) => fn === "crm_estado"));
+  assert.equal(aprobar.disabled, false);
+});

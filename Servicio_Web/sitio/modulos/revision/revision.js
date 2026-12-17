@@ -58,6 +58,21 @@ export function sugerirReposicionAutomatica(candidatos, capitalObjetivo) {
   return buscar(candidatos.filter((c) => c.municipio_coincide)) || buscar(candidatos);
 }
 
+// Resumen de las consultas al CRM (cuentas JyP) de una propuesta. "Vencida" = sin respuesta dentro del plazo.
+export function resumenCrm(filas, ahora = Date.now()) {
+  const r = { pendientes: 0, vencidas: 0, liberables: 0, noLiberables: [], vence: null };
+  for (const f of filas || []) {
+    if (f.estado === "PENDIENTE" && new Date(f.vence_en) > ahora) {
+      r.pendientes++;
+      const v = new Date(f.vence_en);
+      if (!r.vence || v < r.vence) r.vence = v;
+    } else if (f.estado === "PENDIENTE" || f.estado === "VENCIDA") r.vencidas++;
+    else if (f.estado === "LIBERABLE") r.liberables++;
+    else if (f.estado === "NO_LIBERABLE") r.noLiberables.push(f);
+  }
+  return r;
+}
+
 export default {
   id: "revision",
   titulo: "Revisión",
@@ -72,6 +87,9 @@ export default {
     let actual = null;
     const quitar = new Set();
     let yaVendidas = new Map();   // "tipo|clave" -> folios donde ya se vendió
+    let crm = { bloqueo: null, filas: [] };   // consultas al CRM de la propuesta abierta (sólo cuentas JyP)
+    let crmPor = new Map();                   // vReference -> consulta
+    const crmPreguntada = new Set();          // propuestas cuyo diálogo del CRM ya se abrió solo
 
     // ---- lista de pendientes ----
     const lblPend = h("span", { class: "nota" });
@@ -92,6 +110,7 @@ export default {
 
     // ---- aviso: partidas que ya están en otra venta ----
     const avisoDup = h("div", { class: "rev-aviso-dup", hidden: true });
+    const avisoCrm = h("div", { class: "rev-aviso-crm", hidden: true });
 
     // ---- detalle ----
     const titulo = h("h3", { style: { margin: 0 } }, "Selecciona una propuesta");
@@ -193,9 +212,11 @@ export default {
           return v ? h("span", { class: "rev-dup" }, `⚠ ${v.join(", ")}`) : "";
         }
       },
+      { clave: "crm", titulo: "CRM", formato: (_, f) => celdaCrm(f) },
     ], {
       seleccion: quitar, idFila: (f) => `${f.tipo}|${f.clave}`, alCambiar: () => pintarQuitar(),
-      claseFila: (f) => (yaVendidas.has(`${f.tipo}|${f.clave}`) ? "rev-fila-dup" : ""),
+      claseFila: (f) => [yaVendidas.has(`${f.tipo}|${f.clave}`) && "rev-fila-dup",
+        f.tipo === "JyP" && crmPor.get(f.clave)?.estado === "NO_LIBERABLE" && "rev-fila-crm"].filter(Boolean).join(" "),
       vacio: "Sin partidas"
     });
 
@@ -215,6 +236,7 @@ export default {
         h("div", { class: "tarjeta" },
           h("div", { class: "fila", style: { marginBottom: "6px" } },
             h("b", { style: { flex: "0 0 auto" } }, "Partidas"), lblQuitar),
+          avisoCrm,
           avisoDup,
           h("p", { class: "nota", style: { margin: "0 0 6px" } },
             "Marca las partidas que NO deben venderse y da clic en Quitar marcadas: regresan a Disponible."),
@@ -230,13 +252,14 @@ export default {
       lblPend.textContent = `${numero(propuestas.length)} pendientes`;
       if (actual) {
         const sigue = propuestas.find((p) => p.id_propuesta === actual.id_propuesta);
-        sigue ? abrir(sigue) : limpiar();
-      } else if (propuestas.length) abrir(propuestas[0]);
+        if (sigue) await abrir(sigue); else limpiar();
+      } else if (propuestas.length) await abrir(propuestas[0]);
       else limpiar();
     }
 
     function limpiar() {
-      actual = null; quitar.clear(); tDet.setFilas([]); avisoDup.hidden = true;
+      actual = null; quitar.clear(); tDet.setFilas([]); avisoDup.hidden = true; avisoCrm.hidden = true;
+      crm = { bloqueo: null, filas: [] }; crmPor = new Map();
       titulo.textContent = "Selecciona una propuesta"; sub.textContent = "";
       [kCap, kRango, kVenta, kPart, kMora].forEach((k) => k.set("—"));
       [btnQuitar, btnRetirar, btnRechazar, btnAprobar, btnCuentas].forEach((b) => (b.disabled = true));
@@ -274,6 +297,7 @@ export default {
           }
         } catch { /* sin desglose si falla */ }
       }
+      await cargarCrm(p, partidas);
       tDet.setFilas(partidas);
       if (yaVendidas.size) {
         avisoDup.replaceChildren(h("b", {}, `⚠ ${yaVendidas.size} partidas ya están vendidas en otra venta. `),
@@ -297,6 +321,95 @@ export default {
       btnRechazar.disabled = btnAprobar.disabled = btnCuentas.disabled = false;
       cajaFinal.replaceChildren(botonPropuestaFinal(ctx, p, () => cargar()));
       pintarQuitar();
+      pintarCrm();
+      // respuesta completa con cuentas no vendibles: se pregunta una vez por propuesta
+      if (sinDecidirCrm().length && !resumenCrm(crm.filas).pendientes && !crmPreguntada.has(p.id_propuesta)) {
+        crmPreguntada.add(p.id_propuesta);
+        resolverCrm();
+      }
+    }
+
+    // ---- CRM (sólo cuentas JyP; los grupos siguen el proceso manual) ----
+    async function cargarCrm(p, partidas) {
+      crm = { bloqueo: null, filas: [] }; crmPor = new Map();
+      if (partidas.some((f) => f.tipo === "JyP")) {
+        try { crm = (await ctx.rpc("crm_estado", { p_id: p.id_propuesta })) || crm; } catch { /* sin CRM: proceso manual */ }
+      }
+      crm.filas = crm.filas || [];
+      for (const c of crm.filas) crmPor.set(c.vreference, c);
+      // las no vendibles sin decidir quedan marcadas para quitar
+      for (const c of crm.filas) {
+        if (c.estado === "NO_LIBERABLE" && c.pendiente_nuevo && partidas.some((f) => f.tipo === "JyP" && f.clave === c.vreference)) {
+          quitar.add(`JyP|${c.vreference}`);
+        }
+      }
+    }
+
+    function celdaCrm(f) {
+      const c = f.tipo === "JyP" ? crmPor.get(f.clave) : null;
+      if (!c) return "";
+      const [txt, clase] = c.estado === "LIBERABLE" ? ["✔ Liberable", ""]
+        : c.estado === "NO_LIBERABLE" ? ["✖ No vendible", "rev-dup"]
+        : c.estado === "VENCIDA" ? ["⌛ Sin respuesta", ""] : ["⏳ Esperando", ""];
+      return h("span", { class: clase, title: [c.responsable, c.comentario].filter(Boolean).join(" · ") }, txt);
+    }
+
+    function sinDecidirCrm() {
+      return crm.filas.filter((c) => c.estado === "NO_LIBERABLE" && c.pendiente_nuevo
+        && tDet.filas.some((f) => f.tipo === "JyP" && f.clave === c.vreference));
+    }
+
+    // Aprobar queda bloqueado según el servidor (crm.bloqueo); aquí sólo se refleja y se explica.
+    function pintarCrm() {
+      const r = resumenCrm(crm.filas), sin = sinDecidirCrm();
+      btnAprobar.disabled = Boolean(crm.bloqueo);
+      btnAprobar.title = crm.bloqueo || "";
+      const hijos = [];
+      if (r.pendientes) {
+        hijos.push(h("b", {}, `⏳ Esperando al CRM: ${numero(r.pendientes)} cuentas JyP. `),
+          `Plazo hasta ${fecha(r.vence)}; Aprobar se habilita al recibir la respuesta o al vencer el plazo.`);
+      } else if (sin.length) {
+        hijos.push(h("b", {}, `El CRM marcó ${numero(sin.length)} cuentas JyP como no vendibles. `),
+          h("button", { class: "btn btn-secundario btn-chico", onclick: () => resolverCrm() }, "Revisar respuesta"));
+      } else if (r.vencidas) {
+        hijos.push(h("b", {}, `⌛ El CRM no respondió ${numero(r.vencidas)} cuentas JyP en el plazo. `),
+          "Puedes aprobar con el proceso manual.");
+      }
+      avisoCrm.replaceChildren(...hijos);
+      avisoCrm.hidden = hijos.length === 0;
+    }
+
+    async function resolverCrm() {
+      const p = actual, sin = sinDecidirCrm();
+      if (!p || !sin.length) return;
+      const refs = sin.map((c) => c.vreference);
+      const capital = tDet.filas.filter((f) => f.tipo === "JyP" && refs.includes(f.clave)).reduce((s, f) => s + f.capital, 0);
+      const r = resumenCrm(crm.filas);
+      const cuerpo = h("div", {},
+        h("p", {}, `El CRM marcó ${numero(sin.length)} cuentas JyP como NO vendibles (${dinero(capital)} de capital).`),
+        ...(r.vencidas ? [h("p", { class: "nota" }, `${numero(r.vencidas)} cuentas no tuvieron respuesta del CRM.`)] : []),
+        h("ul", {}, ...sin.slice(0, 15).map((c) => h("li", {},
+          `${c.vreference}${c.responsable ? ` · ${c.responsable}` : ""}${c.comentario ? `: ${c.comentario}` : ""}`))),
+        ...(sin.length > 15 ? [h("p", { class: "nota" }, `… y ${sin.length - 15} más (están marcadas en la tabla).`)] : []),
+        h("p", { class: "nota" }, "Confirmar quita esas cuentas de la propuesta y regresan a Disponible. " +
+          "Manual las deja marcadas para que tú decidas cuáles quitar."));
+      const modo = await abrirDialogo("Respuesta del CRM", cuerpo, [
+        { texto: "Decidir después", valor: null },
+        { texto: "Hacerlo manual", valor: "MANUAL" },
+        { texto: "✔ Confirmar y quitar", clase: "btn-marca", valor: "CONFIRMAR" },
+      ]);
+      if (!modo) return;
+      try {
+        const res = await ctx.rpc("crm_resolver", { p_id: p.id_propuesta, p_modo: modo });
+        toast(modo === "CONFIRMAR" ? `Se quitaron ${res.quitadas} cuentas marcadas por el CRM.`
+          : "Proceso manual: quita las cuentas marcadas que decidas.", "bien", 6000);
+      } catch (e) { toast(e.message, "mal", 8000); return; }
+      if (modo === "CONFIRMAR") refs.forEach((x) => quitar.delete(`JyP|${x}`));
+      await cargar();
+      if (modo === "MANUAL") {
+        refs.forEach((x) => { if (tDet.filas.some((f) => f.tipo === "JyP" && f.clave === x)) quitar.add(`JyP|${x}`); });
+        tDet.redibujar(); pintarQuitar();
+      }
     }
 
     function pintarQuitar() {
