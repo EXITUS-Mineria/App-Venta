@@ -38,3 +38,6 @@ Respaldo_v6/
 # Claude Code local
 .claude/settings.local.json
 node_modules/
+
+# Bases históricas bajadas de SharePoint (datos de clientes)
+datos_venta_historica/
