@@ -228,7 +228,7 @@ export default {
     async function cargarPropuestas() {
       const { data, error } = await ctx.sb.from("propuestas")
         .select("id_propuesta, estatus, usuario, comprador, capital")
-        .in("estatus", ["EN REVISIÓN", "APROBADA"])
+        .in("estatus", ["EN REVISIÓN", "EN CONTROL DOCUMENTAL", "APROBADA"])
         .order("fecha", { ascending: false })
         .limit(100);
       if (error) { toast(error.message, "mal"); return; }

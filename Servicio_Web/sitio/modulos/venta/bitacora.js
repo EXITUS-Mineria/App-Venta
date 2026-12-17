@@ -174,6 +174,8 @@ export default {
         { clave: "municipios", titulo: "Municipio" },
         { clave: "dias", titulo: "Mora", num: true, formato: (v) => dias(v) },
         { clave: "capital", titulo: "Capital", num: true, formato: (v) => dinero(v) },
+        ...(puedeEditar(p) && partidas.length > 1 ? [{ clave: "quitar", titulo: "", formato: (_, f) =>
+          h("button", { class: "btn btn-secundario btn-chico", title: "Quitar de la propuesta y dejar Disponible", onclick: () => quitarPartida(p, f) }, "✂ Quitar") }] : []),
       ], { idFila: (f) => `${f.tipo}|${f.clave}`, vacio: "Sin partidas (liberada o rechazada)" });
       tPart.setFilas(partidas.map((f) => ({ ...f, capital: Number(f.capital), integrantes: Number(f.integrantes), dias: f.dias === null ? null : Number(f.dias) })));
       tPart.el.style.maxHeight = "300px";
@@ -217,6 +219,19 @@ export default {
         h("ul", { class: "bit-linea" }, ...linea),
         h("h4", {}, `📄 Contenido (${numero(partidas.length)} partidas · ${numero(creditos)} créditos)`),
         tPart.el].filter(Boolean));
+    }
+
+    // Edición posterior (sólo admin): quitar una partida que se olvidó retirar al validar
+    const puedeEditar = (p) => ctx.perfil?.rol === "admin" && ["EN REVISIÓN", "EN CONTROL DOCUMENTAL", "APROBADA"].includes(p.estatus);
+
+    async function quitarPartida(p, f) {
+      if (!(await confirmar("Quitar partida",
+        `Se quitará ${f.tipo} ${f.clave} (${dinero(f.capital)}) de ${p.id_propuesta} y quedará Disponible para venta.`, "Quitar"))) return;
+      try {
+        const r = await ctx.rpc("admin_reparar_propuesta", { p_id: p.id_propuesta, p_accion: "quitar", p_tipo: f.tipo, p_clave: f.clave });
+        toast(`${f.clave} quitado. Nuevo capital: ${dinero(r.capital)}.`, "bien");
+      } catch (e) { toast(e.message, "mal", 8000); return; }
+      cargar();
     }
 
     async function cambiarComprador(p) {
